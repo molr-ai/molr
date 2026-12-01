@@ -107,8 +107,7 @@ type Options struct {
 	// Loop persists initialize/stop/restore in the supplied transaction context.
 	Loop       func(context.Context, core.Principal, core.ID, string) error
 	CheckModel func(context.Context, core.Principal, core.ID) error
-	// GrantModel grants the selected provider's model access in the supplied
-	// transaction. It runs after inserting the assistant, before starting its loop.
+	// GrantModel ensures access to the selected model in the hire or update transaction.
 	GrantModel func(context.Context, core.Principal, Assistant) error
 }
 type archivedState struct {
@@ -199,6 +198,12 @@ func (s *service) model(ctx context.Context, p core.Principal, id core.ID) error
 	}
 	return s.options.CheckModel(ctx, p, id)
 }
+func (s *service) grantModel(ctx context.Context, p core.Principal, a Assistant) error {
+	if s.options.GrantModel == nil {
+		return core.NewError(core.Unavailable, "model authorization not configured")
+	}
+	return s.options.GrantModel(ctx, p, a)
+}
 func (s *service) compressionTokens(ctx context.Context, p core.Principal, modelID core.ID, configured int) (int, error) {
 	if configured < 0 {
 		return 0, invalid("context_compression_tokens")
@@ -247,10 +252,7 @@ func (s *service) Hire(ctx context.Context, p core.Principal, req HireRequest) (
 		if err := s.options.Conversations.Insert(ctx, conversation.Conversation{ID: v.ConversationID, OwnerID: p.OwnerID, PeerID: v.ID, Version: 1}); err != nil {
 			return v, err
 		}
-		if s.options.GrantModel == nil {
-			return v, core.NewError(core.Unavailable, "model authorization not configured")
-		}
-		if err := s.options.GrantModel(ctx, p, v); err != nil {
+		if err := s.grantModel(ctx, p, v); err != nil {
 			return v, err
 		}
 		if err := s.loop(ctx, p, v.ID, "initialize"); err != nil {
@@ -319,6 +321,7 @@ func (s *service) Update(ctx context.Context, p core.Principal, req UpdateReques
 		}
 		profileChanged := v.Name != name || (req.Avatar != nil && beforeAvatar != v.Avatar)
 		v.Name = name
+		modelChanged := v.ModelID != req.ModelID
 		v.ModelID = req.ModelID
 		if req.Description != nil {
 			if len(*req.Description) > 4096 {
@@ -331,6 +334,11 @@ func (s *service) Update(ctx context.Context, p core.Principal, req UpdateReques
 		v.UpdatedAt = s.now()
 		if err = s.repo.Save(ctx, v, req.Mutation.ExpectedVersion); err != nil {
 			return Assistant{}, err
+		}
+		if modelChanged {
+			if err := s.grantModel(ctx, p, v); err != nil {
+				return Assistant{}, err
+			}
 		}
 		if profileChanged {
 			err = s.profileChanged(ctx, v)
