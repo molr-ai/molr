@@ -10,6 +10,8 @@ In the default desktop interface, drag the gaps between the assistant list, chat
 
 Each assistant has its own persistent chat, execution state, and resource permissions. You can search by name, pin, rename, and edit models and budgets. The list prioritizes pinned assistants; pinned and unpinned assistants are each sorted in descending order by the time of their last message, with assistants that have no messages placed at the end of their respective groups; the order updates automatically when new messages arrive. The current real WebUI does not provide session grouping operations.
 
+When you select a new model in Assistant information and save, the assistant gains permission to read and call that model. Existing grants are reused. You can revoke access to the previous model in the assistant’s permissions panel.
+
 After hiring a brand-new assistant, the system automatically triggers a birth (`born`) event, guiding the assistant to send a brief initial message; there is no need to send a chat message first. The generation process runs asynchronously, using the selected model and subject to normal permissions, budgets, and failure handling constraints. Cloning, rehiring, restarting services, and resetting context do not trigger the birth event again.
 
 When opening `/#/assistants`, no assistant is selected; after selecting from the list or the topic's assistant selector, the address changes to `/#/assistants/<助理 ID>` and the corresponding chat opens. Refreshing, browser forward, and back navigation restore the selection based on the address; returning to the assistant entry clears the current selection.

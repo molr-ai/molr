@@ -71,6 +71,7 @@ export function AssistantSettingsForm({ assistant, models, onClose, currencyCont
     <section className="assistant-settings-section" aria-label={locale === 'zh' ? '模型与上下文' : 'Model and context'}>
       <h3>{locale === 'zh' ? '模型与上下文' : 'Model and context'}</h3>
       <ModelSelect models={models} value={model} onValueChange={id => { setModel(id); setContextTokens(value => clampContextTokens(value, models.find(item => item.ID === id))); }} showProvider />
+      {model !== baseline.ModelID && <p className="muted">{t.chat.modelAccess}</p>}
       <AssistantContextField model={models.find(item => item.ID === model)} value={contextTokens} onChange={setContextTokens} />
     </section>
     <section className="assistant-settings-section" aria-label={locale === 'zh' ? '消耗设置' : 'Spending'}>

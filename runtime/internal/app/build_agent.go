@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"molr.ai/runtime/internal/agent"
 	"molr.ai/runtime/internal/agent/model"
 	"molr.ai/runtime/internal/agent/scheduler"
@@ -19,6 +20,7 @@ import (
 	"molr.ai/runtime/internal/policy"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -192,10 +194,25 @@ func (b *Bundle) buildAgent(cfg config.Config, adapters adapters, permissions *p
 		if err != nil {
 			return err
 		}
+		grants, err := policy.ActiveGrants(ctx, store, p.OwnerID, policy.Query{AssistantID: a.ID, ResourceID: provider.Model.ResourceID}, time.Now())
+		if err != nil {
+			return err
+		}
+		missing := []policy.Action{policy.Read, policy.Execute}
+		for _, grant := range grants {
+			if grant.Scope.ModelID == a.ModelID {
+				missing = slices.DeleteFunc(missing, func(action policy.Action) bool {
+					return slices.Contains(grant.Actions, action) && (action == policy.Read || !grant.Scope.ReadOnly)
+				})
+			}
+		}
+		if len(missing) == 0 {
+			return nil
+		}
 		_, err = permissions.Grant(ctx, p, policy.GrantRequest{
-			Mutation:    core.Mutation{IdempotencyKey: "hire-model/" + string(a.ID)},
+			Mutation:    core.Mutation{IdempotencyKey: "selected-model/" + rand.Text()},
 			AssistantID: a.ID, ResourceID: provider.Model.ResourceID,
-			Actions: []policy.Action{policy.Read, policy.Execute},
+			Actions: missing,
 			Scope:   policy.Scope{ModelID: a.ModelID},
 		})
 		return err
