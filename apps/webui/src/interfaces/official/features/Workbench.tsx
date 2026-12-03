@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ModalPresence, Alert, Badge, Button, CodeBlock, EmptyState, SearchField, Select, Tabs, useBreakpoint } from '@molr/ui';
 import { FlaskConical, RefreshCw, RotateCcw, Square, X, ArrowDownToLine, Braces, Layers, ChevronRight } from 'lucide-react';
 import { api, APIError } from '@molr/sdk';
-import type { Assistant, AgentStatus, DebugPayload, DebugRun } from '@molr/sdk';
+import type { Assistant, AgentStatus, DebugPayload, DebugRun, Model } from '@molr/sdk';
 import { useCopy, useData, useConnection, useQuery } from '../../../state';
 import { Confirm, Loading, PageHeader } from '../components/common';
 import { MoneyText } from '../components/Money';
@@ -283,9 +283,21 @@ function ResultContent({ value }: { value: any }) {
   if (Array.isArray(value?.Items) && value.Items.length && value.Items.every((item: any) => typeof item?.Content?.Text === 'string')) return <div className="workbench-return-messages">{value.Items.map((item: any, index: number) => <div className="workbench-return-message" key={index}><small>{item.Sender}</small><InspectionValue value={item.Content.Text} /></div>)}</div>;
   return <InspectionValue value={value} />;
 }
+function ModelPermissionReason({ run, operationID }: { run?: DebugRun; operationID?: string }) {
+  const { t } = useCopy();
+  const denials = run?.Steps?.filter(step => step.Kind === 'model.authorization' && step.State === 'failed');
+  const denial = denials?.find(step => step.OperationID === operationID) ?? denials?.at(-1);
+  const authorization = useQuery<DebugPayload>(run && denial ? `/api/debug/runs/${run.ID}/steps/${denial.Sequence}` : null);
+  const data = authorization.data?.Data;
+  const modelID = data?.ModelID;
+  const models = useQuery<Model[]>(modelID && !data?.ModelName ? '/api/models' : null, false, 0);
+  const model = data?.ModelName || models.data?.find(item => item.ID === modelID)?.Name || modelID;
+  return <>{t.waiting.modelPermissionReason(model)}</>;
+}
 function Overview({ payload, run, connection, operationID, toolInput }: { payload: DebugPayload; run?: DebugRun; connection: string; operationID?: string; toolInput?: DebugPayload | null }) {
   const { t } = useCopy(), data = payload.Data;
   const operation = useQuery<{ State: string; ReceiptID: string }>(operationID ? `/api/operations/${operationID}` : null);
+  const reason = data?.Reason || run?.Reason;
   const usage = data?.Receipt?.Usage;
   const hasText = typeof data?.Text === 'string', hasResult = data?.Result != null, hasInput = data?.Arguments != null;
   return <>
@@ -299,7 +311,9 @@ function Overview({ payload, run, connection, operationID, toolInput }: { payloa
     {!!data?.Calls?.length && <InspectionSection collapsible title={t.workbench.toolCall} count={data.Calls.length}><InspectionValue value={data.Calls} /></InspectionSection>}
     {usage && <InspectionSection title={t.workbench.usage}><dl className="workbench-usage"><div><dt>{t.workbench.inputTokens}</dt><dd>{usage.InputTokens}</dd></div><div><dt>{t.workbench.outputTokens}</dt><dd>{usage.OutputTokens}</dd></div><div><dt>{t.workbench.cached}</dt><dd>{usage.CachedTokens}</dd></div></dl></InspectionSection>}
     {data?.Receipt?.Charged && <div className="workbench-cost"><span>{t.settings.spent}</span><MoneyText value={data.Receipt.Charged} /></div>}
-    {(data?.Reason || run?.Reason) && <p className="workbench-reason">{(t.waiting.reasons as Record<string, string>)[data?.Reason || run?.Reason || ''] ?? data?.Reason ?? run?.Reason}</p>}
+    {reason && <p className="workbench-reason">{reason === 'model_not_authorized'
+      ? <ModelPermissionReason run={run} operationID={operationID} />
+      : (t.waiting.reasons as Record<string, string>)[reason] ?? reason}</p>}
     <InspectionDisclosure className="workbench-metadata" title={t.workbench.metadata}><dl className="connection-details">{data?.LogicalID && <div><dt>{t.workbench.logicalCall}</dt><dd>{data.LogicalID}</dd></div>}{run && <><div><dt>{t.workbench.event}</dt><dd>{run.EventID}</dd></div><div><dt>{t.workbench.attempt}</dt><dd>{run.Attempt}</dd></div></>}<div><dt>{t.settings.connection}</dt><dd>{connection}</dd></div>{operation.data && <div><dt>{t.workbench.operationState}</dt><dd>{(t.workbench.states as Record<string, string>)[operation.data.State] ?? operation.data.State}</dd></div>}{data?.Estimate && <div><dt>{t.workbench.estimate}</dt><dd><MoneyText value={data.Estimate} /></dd></div>}{data?.Reservation?.Reserved?.Currency && <div><dt>{t.settings.reserved}</dt><dd><MoneyText value={data.Reservation.Reserved} /></dd></div>}</dl></InspectionDisclosure>
   </>;
 }

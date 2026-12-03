@@ -48,6 +48,8 @@ Message feedback clicks immediately update the selected state and play the anima
 
 Clicking the information button below an assistant message allows you to view the usage for this turn. If the development workbench is available and set to display, the popup provides a "View in Development Workbench" entry, opening the current assistant's workbench and automatically locating the execution for this turn; if the record was not collected or has expired, a prompt is displayed. If set to not display, the entry is hidden. Cache hit rate represents the proportion of cached input tokens to input tokens; if input is zero or data is missing, `—` is displayed.
 
+Open a model call that failed authorization in the workbench to see which model was requested. You can check its grant under Assistant information → Permissions.
+
 Chat drafts are saved by the current tab and shared when switching topics; they are not server-side cross-device synchronized chat records. If browser storage is unavailable, they can only be retained within the page; important content should be sent or saved separately.
 
 You can add messages during execution; the assistant receives supplements at execution boundaries. The stop button interrupts the current turn; writes that have already taken effect are not rolled back; subsequent new messages or normal plans can still wake the assistant. To stop subsequent arrangements of a plan or cancel a task, operate in the corresponding plan/execution record.
