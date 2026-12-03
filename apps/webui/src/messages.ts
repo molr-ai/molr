@@ -5,6 +5,10 @@ function waitDuration(seconds: number, locale: UILocale) {
     ? `${hours ? `${hours}小时` : ''}${seconds >= 60 ? `${minutes}分钟` : ''}${rest}秒`
     : `${hours ? `${hours}h ` : ''}${seconds >= 60 ? `${minutes}m ` : ''}${rest}s`;
 }
+const modelPermissionReason = {
+  zh: (model?: string) => `助理没有当前模型${model ? `（${model}）` : ''}的调用权限，或授权已过期、被撤销。请授权后重试。`,
+  en: (model?: string) => `The assistant cannot call this model${model ? ` (${model})` : ''}. Access may be missing, expired or revoked. Grant access before trying again.`,
+};
 const zh = {
   keepSignedIn: '保持登录状态',
   rateLimitedWait: (seconds: number) => seconds > 0 ? `操作过于频繁，请在${waitDuration(seconds, 'zh')}后重试。` : '等待时间已结束，可以重试。',
@@ -83,12 +87,13 @@ const zh = {
   todos: { new: '新建待办', title: '待办标题', owner: '负责人', due: '截止时间', completed: '已完成', pending: '未完成', deleteHelp: '确认删除这条待办？', hint: '指派助理仅记录责任，不会自动启动任务。' },
   schedules: { new: '新建日程', title: '日程标题', personal: '个人日程', assistant: '自动执行', kind: '日程类型', start: '开始时间', timezone: '时区', repeat: '重复', once: '不重复', daily: '每天', weekly: '每周', instructions: '助理指令', next: '下次执行', deleteHelp: '删除此日程及其后续发生安排？', past: '首次执行时间必须晚于现在', hint: '助理计划会唤醒独立执行流程，不会向聊天记录插入虚拟用户消息。' },
   waiting: {
+    modelPermissionReason: modelPermissionReason.zh,
     title: '助理暂时无法继续', permissions: '管理模型权限', selectModel: '选择模型', pricing: '配置模型价格', budget: '调整预算', provider: '检查模型连接',
     unknown: '助理执行未完成，Runtime 尚未返回更具体的原因。请稍后重试。',
     reasons: {
       permission_pending: '助理已提交授权请求，正在等待你的决定。',
       assistant_communication_not_allowed: '该消息不满足当前对话授权。请检查双方的任务委派授权，或在授权后重新发送消息。',
-      model_not_authorized: '助理没有当前模型的调用权限，或授权已过期、被撤销。请授权后重试。',
+      model_not_authorized: modelPermissionReason.zh(),
       model_not_configured: '助理尚未选择模型。请选择可用模型后重试。',
       model_unavailable: '当前模型已不可用，可能已被删除或所属提供商已断开。请重新选择模型。',
       model_pricing_missing: '当前模型尚未配置价格，Runtime 无法估算调用费用。请配置模型价格后重试。',
@@ -289,12 +294,13 @@ const en: typeof zh = {
   todos: { new: 'New todo', title: 'Todo title', owner: 'Owner', due: 'Due date', completed: 'Completed', pending: 'Pending', deleteHelp: 'Delete this todo?', hint: 'Assigning an assistant records responsibility without starting a task.' },
   schedules: { new: 'New schedule', title: 'Schedule title', personal: 'Personal schedule', assistant: 'Automatic execution', kind: 'Schedule type', start: 'Start time', timezone: 'Timezone', repeat: 'Repeat', once: 'Once', daily: 'Every day', weekly: 'Every week', instructions: 'Assistant instructions', next: 'Next run', deleteHelp: 'Delete this schedule and its future occurrences?', past: 'The first run must be in the future', hint: 'Assistant plans wake an independent agent loop without inserting virtual user messages.' },
   waiting: {
+    modelPermissionReason: modelPermissionReason.en,
     title: 'Assistant needs attention', permissions: 'Manage model access', selectModel: 'Choose a model', pricing: 'Configure model prices', budget: 'Adjust budget', provider: 'Check model connection',
     unknown: 'The assistant could not finish. Runtime has not provided a more specific reason. Please try again later.',
     reasons: {
       permission_pending: 'The assistant is waiting for your permission decision.',
       assistant_communication_not_allowed: 'This message does not meet the current communication authorization. Check both assistants under Task delegation, or send a new message after authorization.',
-      model_not_authorized: 'The assistant cannot call this model. Access may be missing, expired or revoked. Grant access before trying again.',
+      model_not_authorized: modelPermissionReason.en(),
       model_not_configured: 'No model is selected for this assistant. Choose an available model before trying again.',
       model_unavailable: 'The current model is unavailable. It may have been removed or its provider disconnected. Choose another model.',
       model_pricing_missing: 'Model prices are not configured, so Runtime cannot estimate the cost. Configure prices before trying again.',

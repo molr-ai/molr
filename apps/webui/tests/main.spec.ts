@@ -469,6 +469,45 @@ test('waiting notices explain real pricing, permission and budget blockers', asy
   }
 });
 
+test('workbench names the denied model after the assistant switches models', async ({ page }, info) => {
+  await login(page);
+  const name = `denied-${info.project.name}-${Date.now()}`;
+  const assistant = await seedAssistant(page, name);
+  const grants = (await (await page.request.get(`/api/grants?assistant_id=${assistant.ID}`)).json()).Items;
+  await post(page, '/api/grants/revoke', { GrantID: grants[0].ID, Mutation: { ExpectedVersion: grants[0].Version, IdempotencyKey: crypto.randomUUID() } }, false);
+  await post(page, '/api/conversations/messages', { ConversationID: assistant.ConversationID, Content: { Kind: 'text', Text: 'Check model permission.' } });
+  await expect.poll(async () => (await (await page.request.get(`/api/assistants/${assistant.ID}/status`)).json()).WaitingReason).toBe('model_not_authorized');
+
+  const replacement = await seedAssistant(page, `replacement-${name}`);
+  await post(page, '/api/assistants/update', { ID: assistant.ID, Name: assistant.Name, Budget: assistant.Budget, ModelID: replacement.ModelID, Mutation: { ExpectedVersion: assistant.Version, IdempotencyKey: crypto.randomUUID() } }, false);
+  const runs = (await (await page.request.get(`/api/debug/runs?assistant_id=${assistant.ID}`)).json()).Items;
+  const runID = runs.find((run: { Reason: string }) => run.Reason === 'model_not_authorized').ID;
+  const run = await (await page.request.get(`/api/debug/runs/${runID}`)).json();
+  const denial = run.Steps.find((step: { Kind: string }) => step.Kind === 'model.authorization');
+  const path = `/api/debug/runs/${runID}/steps/${denial.Sequence}`;
+  const payload = await (await page.request.get(path)).json();
+  expect(payload.Data).toMatchObject({ ModelID: assistant.ModelID, ModelName: name });
+
+  const inspect = async () => {
+    await page.goto(`/#/workbench/${assistant.ID}`);
+    await page.reload();
+    await page.locator('.trajectory-record--model .trajectory-record-body').last().click();
+  };
+  await inspect();
+  const reason = page.locator('.workbench-reason');
+  await expect(reason).toContainText(`this model (${name})`);
+
+  // Historical authorization records contain the ID alone.
+  const historical = { ...payload.Data };
+  delete historical.ModelName;
+  await page.route(`**${path}`, route => route.fulfill({ json: { ...payload, Data: historical } }));
+  await inspect();
+  await expect(reason).toContainText(`this model (${name})`);
+  await page.route('**/api/models', route => route.fulfill({ json: [] }));
+  await inspect();
+  await expect(reason).toContainText(`this model (${assistant.ModelID})`);
+});
+
 test('resource permissions follow capabilities and clear irrelevant scopes', async ({ page }, info) => {
   const directory = await mkdtemp(join(tmpdir(), 'molr-permissions-'));
   try {

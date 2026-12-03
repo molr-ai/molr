@@ -262,7 +262,7 @@ func (c *client) Generate(ctx context.Context, req Request) (Stream, error) {
 	}
 	err = c.authorize(ctx, req.Execution.Principal, provider.Model.ResourceID, req.ModelID, policy.Execute, provider.Endpoint)
 	if c.options.Observe != nil {
-		c.options.Observe(ctx, "model.authorization", req.Execution.OperationID, map[string]any{"ModelID": req.ModelID, "ResourceID": provider.Model.ResourceID, "Action": "execute", "Code": core.CodeOf(err), "Reason": core.ReasonOf(err)})
+		c.options.Observe(ctx, "model.authorization", req.Execution.OperationID, map[string]any{"ModelID": req.ModelID, "ModelName": provider.Model.Name, "ResourceID": provider.Model.ResourceID, "Action": "execute", "Code": core.CodeOf(err), "Reason": core.ReasonOf(err)})
 	}
 	if err != nil {
 		return nil, err
