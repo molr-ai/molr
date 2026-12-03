@@ -161,18 +161,16 @@ func (s *Coordinator) startSession(ctx context.Context, c Config, manual bool, n
 		// Older evidence is processed before the fresh suffix.
 		v.Sources = append(carry, v.Sources...)
 	}
-	maintenance := false
 	if len(v.Sources) == 0 {
-		maintenance, err = s.options.Files.HasFiles(ctx, c.OwnerID, c.AssistantID)
+		maintenance, err := s.needsMaintenance(ctx, c)
 		if err != nil {
 			return Run{}, err
 		}
-	}
-
-	if len(v.Sources) == 0 && !maintenance {
-		v.State = "skipped"
-		v.FinishedAt = &now
-		return s.emptySession(ctx, v, now)
+		if !maintenance {
+			v.State = "skipped"
+			v.FinishedAt = &now
+			return s.emptySession(ctx, v, now)
+		}
 	}
 	r := s.batch(v, now)
 	v.CurrentRunID = r.ID
@@ -184,6 +182,28 @@ func (s *Coordinator) startSession(ctx context.Context, c Config, manual bool, n
 	})
 	return r, err
 }
+
+func (s *Coordinator) needsMaintenance(ctx context.Context, c Config) (bool, error) {
+	hasFiles, err := s.options.Files.HasFiles(ctx, c.OwnerID, c.AssistantID)
+	if err != nil || !hasFiles {
+		return false, err
+	}
+	// Only queued batches have a DreamDue event. Skipped and missed windows
+	// can accumulate for days after the last successful maintenance.
+	last, err := persistence.Select[Run](ctx, s.store, runs, persistence.Query{
+		Where: []persistence.Filter{
+			persistence.Eq("OwnerID", c.OwnerID), persistence.Eq("AssistantID", c.AssistantID),
+			{Field: "EventID", Op: "!=", Value: ""},
+		},
+		OrderBy: "CreatedAtKey", Descending: true, ThenBy: "key", Limit: 1,
+		Fields: []string{"Maintenance", "State"},
+	})
+	if err != nil {
+		return false, err
+	}
+	return len(last) == 0 || !last[0].Maintenance || last[0].State != "completed", nil
+}
+
 func (s *Coordinator) batch(v Session, now time.Time) Run {
 	end := len(v.Sources)
 	freshStart := len(v.Sources) - v.FreshCount

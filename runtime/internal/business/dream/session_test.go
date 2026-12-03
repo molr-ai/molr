@@ -199,6 +199,106 @@ func TestMissedAutomaticWindowDoesNotPreventManualDream(t *testing.T) {
 	}
 }
 
+func seedPrivateMemory(t *testing.T, f *fixture) {
+	t.Helper()
+	dir := filepath.Join(f.root, "owner", "work")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "MEMORY.md"), []byte("An existing memory."), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConsecutiveMaintenanceAcrossAutomaticAndManualDreams(t *testing.T) {
+	f := setup(t)
+	seedPrivateMemory(t, f)
+	first := f.request(t, "first")
+	if !first.Maintenance || first.State != "queued" {
+		t.Fatal("expected first maintenance batch", first)
+	}
+	if err := f.s.Commit(t.Context(), f.ap, ev(first), "Reviewed existing memories."); err != nil {
+		t.Fatal(err)
+	}
+	// A later batch belonging to another assistant or owner must not reset this one.
+	for _, foreign := range []Run{
+		{OwnerID: "owner", AssistantID: "other"}, {OwnerID: "other", AssistantID: "assistant"},
+	} {
+		foreign.ID, foreign.EventID, foreign.State = "foreign", "foreign-event", "completed"
+		foreign.CreatedAt = f.now.Add(time.Minute)
+		put(t, f.db, runs, persistence.Key(foreign.OwnerID, foreign.ID), foreign)
+	}
+	f.s = New(f.db, f.s.options)
+	// 04:00 misses the next window, 03:00 on the following day is on time.
+	f.now = f.now.AddDate(0, 0, 1)
+	for _, want := range []string{"missed_window", "skipped"} {
+		if err := f.s.Tick(t.Context(), f.now); err != nil {
+			t.Fatal(err)
+		}
+		history, err := f.s.Runs(t.Context(), f.p, "assistant")
+		if err != nil || len(history) == 0 || history[0].State != want || history[0].EventID != "" {
+			t.Fatalf("expected automatic %s, got %+v, %v", want, history, err)
+		}
+		f.now = dayStart(f.now, time.UTC).AddDate(0, 0, 1).Add(3 * time.Hour)
+	}
+	if r := f.request(t, "idle"); r.State != "skipped" || r.EventID != "" {
+		t.Fatal("expected manual skip after automatic skip", r)
+	}
+	if r := f.request(t, "repeat"); r.State != "up_to_date" {
+		t.Fatal("repeated request did not reuse the skipped session", r)
+	}
+	events, err := persistence.Scan[event.AssistantEvent](t.Context(), f.db, "agent.events")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("idle windows enqueued additional work: %+v, %v", events, err)
+	}
+	f.now = f.now.AddDate(0, 0, 1)
+	f.message(t, 1)
+	normal := f.request(t, "new-material")
+	if normal.State != "queued" || normal.Maintenance || len(normal.Sources) != 1 {
+		t.Fatal("expected normal batch", normal)
+	}
+	if err := f.s.Commit(t.Context(), f.ap, ev(normal), "Reviewed the new message."); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.AddDate(0, 0, 1)
+	if r := f.request(t, "idle-again"); r.State != "queued" || !r.Maintenance {
+		t.Fatal("expected maintenance after normal batch", r)
+	}
+}
+
+func TestLastUnsuccessfulMaintenanceAllowsAnotherBatch(t *testing.T) {
+	for _, state := range []string{"failed", "timed_out", "canceled", "undone"} {
+		t.Run(state, func(t *testing.T) {
+			f := setup(t)
+			seedPrivateMemory(t, f)
+			for i, result := range []string{"completed", state} {
+				r := Run{ID: core.ID(result), EventID: core.ID(result + "-event"), OwnerID: "owner", AssistantID: "assistant",
+					State: result, Maintenance: true, CreatedAt: f.now.AddDate(0, 0, i-2)}
+				put(t, f.db, runs, persistence.Key(r.OwnerID, r.ID), r)
+			}
+			if r := f.request(t, "next"); r.State != "queued" || !r.Maintenance {
+				t.Fatal("expected maintenance after", state, r)
+			}
+		})
+	}
+}
+
+func TestBackfillAfterSuccessfulMaintenance(t *testing.T) {
+	f := setup(t)
+	seedPrivateMemory(t, f)
+	first := f.request(t, "maintenance")
+	if err := f.s.Commit(t.Context(), f.ap, ev(first), "Reviewed existing memories."); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.AddDate(0, 0, 1)
+	source := Evidence{Source: core.Object{Kind: "message", ID: "deferred"}, At: first.Start, Text: "Deferred note", Version: "1"}
+	put(t, f.db, backlogs, "owner/assistant", backlog{OwnerID: "owner", AssistantID: "assistant", EligibleOn: first.End.AddDate(0, 0, 1), Sources: []Evidence{source}})
+	r := f.request(t, "backfill")
+	if r.State != "queued" || r.Maintenance || !r.Backfill || len(r.Sources) != 1 || r.Sources[0] != source {
+		t.Fatal("expected deferred evidence to run", r)
+	}
+}
+
 func TestSessionProcessesDatesInOrderAcrossBatchesAndRestart(t *testing.T) {
 	for _, automatic := range []bool{false, true} {
 		t.Run(fmt.Sprintf("automatic=%t", automatic), func(t *testing.T) {
