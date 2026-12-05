@@ -63,7 +63,7 @@ func inputEstimate(in model.Input, source model.StateSource) int64 {
 	for _, c := range in.Calls {
 		n += textTokens(c.Name) + textTokens(string(c.Arguments)) + 16
 	}
-	if reasoning, _ := model.ReplayedReasoning(in, source); reasoning != nil {
+	if reasoning, _ := model.ReplayedReasoning(in, source.Protocol); reasoning != nil {
 		n += textTokens(*reasoning)
 	}
 	for _, part := range in.Media {
@@ -83,7 +83,7 @@ func usageInputs(inputs []model.Input, source model.StateSource) map[string]int6
 	for _, in := range modelInputs(inputs) {
 		n := inputEstimate(in, source)
 		// Hash only state the adapter replays; private reasoning must not look like a new input.
-		reasoning, _ := model.ReplayedReasoning(in, source)
+		reasoning, _ := model.ReplayedReasoning(in, source.Protocol)
 		in.ProviderState = nil
 		result[contextHash(struct {
 			Input     model.Input

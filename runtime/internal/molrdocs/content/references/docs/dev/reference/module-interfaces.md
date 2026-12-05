@@ -48,7 +48,7 @@ IM 保存 `MessageCreated` outbox，Agent 调度消费并通过业务绑定找�
 
 文件能力为 `file_list`、`file_read`、`file_write`、`file_edit`，对应独立的参数结构和工具定义。省略 `resource_id` 时默认读写当前助理工作区，不需要存储/计算授权，路径为相对路径或 `/work/...`；指定 `resource_id` 时才访问授权的外部存储。工作区身份由服务端确定，并与 Shell 的 `/work` 共享。列目录与读取返回分页/范围和版本；写入要求显式覆盖选择，局部编辑要求版本与精确匹配。文件修改使用临时文件与原子替换，并在提交前重新检查权限；已知提交前拒绝记录为失败，提交结果不确定时仍待核对。
 
-模型响应在适配器解析前持久化完整的状态码与响应体（上限 8 MiB），包括错误响应，不依赖开发工作台。成功响应的原始 assistant 消息作为 `ProviderState` 随上下文与调用缓存保存，保留未知扩展字段；回传时由对应协议适配器选择字段，并核对 Provider、模型及地址身份。保存字段不意味着自动发送字段。DeepSeek 带工具的请求若缺少历史推理数据，会在发送前返回 `model_context_incompatible`，释放本次预留预算并提示重置上下文，不伪造推理或静默删除历史。未指定 Provider 预设时，仅官方 DeepSeek HTTPS origin 可自动识别为 DeepSeek；显式预设始终优先。
+成功响应的原始助理消息以 `ProviderState` 随上下文保存，包含来源与扩展字段。请求编码由目标协议选择可用的推理文本或原生状态，保留历史正文、工具调用和结果。DeepSeek 工具请求为没有可用推理文本的历史助理回复发送空字符串。响应诊断日志与原始消息的保存范围见[模型后端适配](https://molr.ai/zh/docs/dev/runtime/model-adapters/)。未指定 Provider 预设时，仅官方 DeepSeek HTTPS origin 可自动识别为 DeepSeek；显式预设始终优先。
 
 ## 4. 业务
 

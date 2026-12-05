@@ -25,7 +25,7 @@ func TestStreamingTimingToolsReasoningAndUsage(t *testing.T) {
 	if string(raw) != body || timing.FirstTokenMs == nil || *timing.FirstTokenMs != 100 || timing.GenerationMs == nil || *timing.GenerationMs != 200 {
 		t.Fatalf("timing=%+v", timing)
 	}
-	parsed, err := (deepSeekChatAdapter{}).Decode(normalized, reasoningProvider())
+	parsed, err := (reasoningChatAdapter{}).Decode(normalized, reasoningProvider())
 	testkit.RequireNoError(t, err)
 	if parsed.Usage.InputTokens != 100 || parsed.Usage.CachedTokens != 60 || parsed.Usage.OutputTokens != 20 || len(parsed.Calls) != 1 || string(parsed.Calls[0].Arguments) != "{}" || !strings.Contains(string(parsed.State.Payload), "think") {
 		t.Fatalf("completion=%+v", parsed)

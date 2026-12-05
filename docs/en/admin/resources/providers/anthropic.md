@@ -12,7 +12,7 @@ Return to the [model connection overview](../models.md). Molr provides a Anthrop
 | Protocol | Anthropic Messages |
 | Authentication | API Key |
 
-Use an Anthropic API key. Molr sends `x-api-key` and `anthropic-version` to the native Messages API and follows same-origin `/models` pagination. System instructions, tools, results, and images use native content blocks; streamed thinking blocks and signatures replay only to the same backend. Thinking controls, server tools, audio input, and explicit prompt-cache writes are not enabled. Cache reads participate in billing; nonzero cache-write usage requires cost reconciliation because the current tariff cannot represent it.
+Use an Anthropic API key. Molr sends `x-api-key` and `anthropic-version` to the native Messages API and follows same-origin `/models` pagination. System instructions, tools, results, and images use native content blocks; Messages requests replay thinking blocks and signatures in their original order. Thinking controls, server tools, audio input, and explicit prompt-cache writes are not enabled. Cache reads participate in billing; nonzero cache-write usage requires cost reconciliation because the current tariff cannot represent it.
 
 Follow the [connection steps](../models.md#connecting-providers) to test, save, and refresh models. Anthropic appends `/messages`; other presets append `/chat/completions`.
 

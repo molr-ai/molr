@@ -341,8 +341,12 @@ func TestInputEstimateMatchesReplayedReasoning(t *testing.T) {
 		t.Fatal("replayed state estimate", got, baseline)
 	}
 	for _, target := range []model.StateSource{{Protocol: model.OpenAIChat, ModelID: "model"}, {Protocol: model.DeepSeekChat, ModelID: "different"}, {Protocol: model.DeepSeekChat, ModelID: "model", Endpoint: "https://other.example"}} {
-		if got := inputEstimate(in, target); got != baseline {
-			t.Fatal("counted state that is not sent", target, got)
+		want := baseline
+		if target.Protocol == model.DeepSeekChat {
+			want += textTokens("retained reasoning")
+		}
+		if got := inputEstimate(in, target); got != want {
+			t.Fatal("estimate after model switch", target, got, want)
 		}
 	}
 }

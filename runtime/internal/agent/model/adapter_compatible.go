@@ -35,18 +35,19 @@ func (a reasoningChatAdapter) Encode(req Request, p Provider) ([]byte, error) {
 	for _, msg := range chatMessageLayout(base) {
 		item := deepSeekMessage{wireMessage: msg}
 		if msg.sourceIndex >= 0 {
-			item.ReasoningContent, err = ReplayedReasoning(req.Inputs[msg.sourceIndex], p.source())
+			item.ReasoningContent, err = portableReasoning(req.Inputs[msg.sourceIndex].ProviderState)
 			if err != nil {
 				return nil, err
 			}
 		}
+		if p.Protocol == DeepSeekChat && len(tools) > 0 && msg.Role == Assistant && item.ReasoningContent == nil {
+			// DeepSeek requires a string on every historical assistant turn with tools.
+			// A turn without portable reasoning stays empty in the request projection.
+			item.ReasoningContent = new(string)
+		}
 		messages = append(messages, item)
 	}
 	return json.Marshal(chatRequest[deepSeekMessage]{ReasoningSplit: a.splitThinking, Model: p.Model.Name, Messages: messages, Tools: tools, Stream: true, StreamOptions: &chatStreamOptions{IncludeUsage: true}, MaxTokens: req.MaxOutputTokens})
-}
-func (reasoningChatAdapter) Decode(data []byte, p Provider) (completion, error) {
-	// Includes optional prompt_cache_hit_tokens used by compatible services.
-	return (deepSeekChatAdapter{}).Decode(data, p)
 }
 
 type googleExtraContent struct {
@@ -74,21 +75,13 @@ func (geminiChatAdapter) Encode(req Request, p Provider) ([]byte, error) {
 		item := geminiMessage{wireMessage: msg}
 		if msg.sourceIndex >= 0 {
 			in := req.Inputs[msg.sourceIndex]
-			if in.ProviderState != nil && in.ProviderState.Source == p.source() {
-				var state geminiMessage
-				if json.Unmarshal(in.ProviderState.Payload, &state) != nil {
-					return nil, core.Invalid("provider_state", "invalid Gemini continuation state")
-				}
-				item.ExtraContent = state.ExtraContent
-				for i := range item.Calls {
-					call := &item.Calls[i]
-					for _, previous := range state.Calls {
-						if previous.ID == call.ID && previous.Function == call.Function {
-							call.ExtraContent = previous.ExtraContent
-							break
-						}
-					}
-				}
+			extra, signatures, err := geminiContinuation(in)
+			if err != nil {
+				return nil, err
+			}
+			item.ExtraContent = extra
+			for i, signature := range signatures {
+				item.Calls[i].ExtraContent = signature
 			}
 		}
 		messages = append(messages, item)
@@ -107,9 +100,39 @@ func (geminiChatAdapter) Decode(data []byte, p Provider) (completion, error) {
 	result.State = privateState(raw, p)
 	return result, nil
 }
-func continuationEstimate(in Input, source StateSource) (*string, error) {
+
+// Gemini specifies a migration marker for imported tool calls without a signature.
+// Parallel calls attach the marker to the first call only.
+const geminiImportedSignature = "skip_thought_signature_validator"
+
+func geminiContinuation(in Input) (*googleExtraContent, []*googleExtraContent, error) {
+	if in.ProviderState == nil || in.ProviderState.Source.Protocol != GeminiChat {
+		if len(in.Calls) == 0 {
+			return nil, nil, nil
+		}
+		var extra googleExtraContent
+		extra.Google.ThoughtSignature = geminiImportedSignature
+		return nil, []*googleExtraContent{&extra}, nil
+	}
+	var state geminiMessage
+	if json.Unmarshal(in.ProviderState.Payload, &state) != nil {
+		return nil, nil, core.Invalid("provider_state", "invalid Gemini continuation state")
+	}
+	signatures := make([]*googleExtraContent, len(in.Calls))
+	for i, call := range in.Calls {
+		for _, previous := range state.Calls {
+			if previous.ID == call.ID && previous.Function.Name == call.Name && previous.Function.Arguments == string(call.Arguments) {
+				signatures[i] = previous.ExtraContent
+				break
+			}
+		}
+	}
+	return state.ExtraContent, signatures, nil
+}
+
+func continuationEstimate(in Input, protocol Protocol) (*string, error) {
 	var payload any
-	if source.Protocol == AnthropicMessages {
+	if protocol == AnthropicMessages {
 		var blocks []anthropicBlock
 		if json.Unmarshal(in.ProviderState.Payload, &blocks) != nil {
 			return nil, core.Invalid("provider_state", "invalid Anthropic continuation state")
@@ -125,17 +148,17 @@ func continuationEstimate(in Input, source StateSource) (*string, error) {
 		}
 		payload = thinking
 	} else {
-		var state geminiMessage
-		if json.Unmarshal(in.ProviderState.Payload, &state) != nil {
-			return nil, core.Invalid("provider_state", "invalid Gemini continuation state")
+		extra, calls, err := geminiContinuation(in)
+		if err != nil {
+			return nil, err
 		}
-		signatures := []string{}
-		if state.ExtraContent != nil {
-			signatures = append(signatures, state.ExtraContent.Google.ThoughtSignature)
+		var signatures []string
+		if extra != nil {
+			signatures = append(signatures, extra.Google.ThoughtSignature)
 		}
-		for _, call := range state.Calls {
-			if call.ExtraContent != nil {
-				signatures = append(signatures, call.ExtraContent.Google.ThoughtSignature)
+		for _, signature := range calls {
+			if signature != nil {
+				signatures = append(signatures, signature.Google.ThoughtSignature)
 			}
 		}
 		if len(signatures) == 0 {

@@ -12,7 +12,7 @@
 | 协议 | Anthropic Messages |
 | 认证 | API Key |
 
-使用 Anthropic API Key，Molr 通过 `x-api-key` 与 `anthropic-version` 请求原生 Messages API。模型目录使用同源 `/models` 并读取分页。系统指令、工具调用、工具结果和图片转换为原生内容块；流式思考块及签名仅向同一后端回传。当前不提供思考强度配置、服务端工具或音频输入，也不主动启用提示缓存写入。缓存读取用量参与计费；非零缓存写入用量无法用当前价格结构表达，会保留为待核对费用。
+使用 Anthropic API Key，Molr 通过 `x-api-key` 与 `anthropic-version` 请求原生 Messages API。模型目录使用同源 `/models` 并读取分页。系统指令、工具调用、工具结果和图片转换为原生内容块；继续使用 Messages 协议时按原序回传思考块及签名。当前不提供思考强度配置、服务端工具或音频输入，也不主动启用提示缓存写入。缓存读取用量参与计费；非零缓存写入用量无法用当前价格结构表达，会保留为待核对费用。
 
 按[通用连接步骤](https://molr.ai/zh/docs/admin/resources/models/#连接提供商)测试、保存并刷新模型；Anthropic 自动补齐 `/messages`，其他预设补齐 `/chat/completions`。
 

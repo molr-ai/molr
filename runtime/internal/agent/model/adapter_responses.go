@@ -48,7 +48,7 @@ func (responsesAdapter) Encode(req Request, p Provider) ([]byte, error) {
 	for _, m := range messages {
 		if m.Role == Assistant && m.sourceIndex >= 0 {
 			state := req.Inputs[m.sourceIndex].ProviderState
-			if state != nil && state.Source == p.source() {
+			if state != nil && state.Source.Protocol == OpenAIResponses {
 				var output []json.RawMessage
 				if json.Unmarshal(state.Payload, &output) != nil || len(output) == 0 {
 					return nil, core.Invalid("provider_state", "invalid Responses output")

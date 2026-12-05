@@ -10,7 +10,7 @@
 | 协议 | Chat Completions |
 | 认证 | API Key |
 
-使用火山方舟 API Key 和已开通的模型 ID；采用推理接入点时填写对应接入点 ID。预设连接 Chat Completions，保留同源 `reasoning_content`。目录与实际调用权限可能不同；目录不可用时可先保存，再手动添加已获授权的模型。没有接入 Responses 或方舟服务端工具。
+使用火山方舟 API Key 和已开通的模型 ID；采用推理接入点时填写对应接入点 ID。预设连接 Chat Completions，保留可用的 `reasoning_content`。目录与实际调用权限可能不同；目录不可用时可先保存，再手动添加已获授权的模型。没有接入 Responses 或方舟服务端工具。
 
 按[通用连接步骤](../models.md#连接提供商)测试、保存并刷新模型；Anthropic 自动补齐 `/messages`，其他预设补齐 `/chat/completions`。
 

@@ -8,45 +8,59 @@ import (
 	"time"
 
 	"molr.ai/runtime/internal/agent/model"
-	"molr.ai/runtime/internal/core"
 	"molr.ai/runtime/internal/im/conversation"
-	"molr.ai/runtime/internal/persistence"
-	"molr.ai/runtime/internal/policy"
 	"molr.ai/runtime/tests/testkit"
 )
 
-func TestIncompleteDeepSeekCheckpointStopsWithoutRequestOrBudgetHold(t *testing.T) {
+func TestDeepSeekContinuesFromCheckpointAcrossModelSwitch(t *testing.T) {
 	t.Parallel()
 	var requests atomic.Int64
-	f, db := makeLoopFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f, _ := makeLoopFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Messages []map[string]any }
+		testkit.RequireNoError(t, json.NewDecoder(r.Body).Decode(&req))
+		want := []struct{ answer, reasoning string }{
+			{"legacy answer", ""},
+			{"previous model answer", "previous reasoning"},
+		}
+		var matched int
+		for _, msg := range req.Messages {
+			if msg["role"] == "assistant" && matched < len(want) {
+				if msg["content"] != want[matched].answer || msg["reasoning_content"] != want[matched].reasoning {
+					t.Errorf("incorrect checkpoint replay: %v", msg)
+				}
+				matched++
+			}
+		}
+		if matched != len(want) {
+			t.Errorf("lost saved responses: %d", matched)
+		}
 		requests.Add(1)
-		http.Error(w, "must not reach provider", 400)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"r","choices":[{"message":{"role":"assistant","content":"done","reasoning_content":"new reasoning"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`))
 	}), model.DeepSeekChat)
 	ctx := testkit.Context(t)
-	data, err := json.Marshal(struct{ Inputs []model.Input }{[]model.Input{{Role: model.Assistant, Text: "old response without continuation state"}}})
+	inputs := []model.Input{
+		{Role: model.Assistant, Text: "legacy answer"},
+		{Role: model.Assistant, Text: "previous model answer", ProviderState: &model.ProviderState{
+			Source:  model.StateSource{Protocol: model.OpenAIChat, ModelID: "former", ResourceID: "old-provider"},
+			Payload: json.RawMessage(`{"reasoning_content":"previous reasoning"}`),
+		}},
+	}
+	data, err := json.Marshal(privateContext{Inputs: inputs})
 	testkit.RequireNoError(t, err)
 	checkpoint := Checkpoint{OwnerID: f.Owner.OwnerID, AssistantID: f.Turn.Event.AssistantID, ExecutionID: "previous", Sequence: 1, Context: data, LastEventID: "previous-event", SavedAt: time.Now()}
 	testkit.RequireNoError(t, f.Checkpoints.Save(ctx, checkpoint, 0))
-	_, err = f.Runtime.Handle(ctx, f.Turn)
-	testkit.RequireCode(t, err, core.FailedPrecondition)
-	if core.ReasonOf(err) != core.ModelContextIncompatible || requests.Load() != 0 {
-		t.Fatalf("unexpected failure: %v, requests=%d", err, requests.Load())
-	}
-	status, err := f.Runtime.Status(ctx, f.Owner, f.Turn.Event.AssistantID)
+	_, err = f.Restart().Handle(ctx, f.Turn)
 	testkit.RequireNoError(t, err)
-	if status.WaitingReason != string(core.ModelContextIncompatible) {
-		t.Fatalf("missing user-actionable status: %+v", status)
-	}
-	rows, err := persistence.Scan[struct{ Reservation policy.Reservation }](ctx, db, "security.reservations")
-	testkit.RequireNoError(t, err)
-	if len(rows) != 1 || rows[0].Reservation.State != "released" {
-		t.Fatalf("preflight failure retained budget: %+v", rows)
+	if requests.Load() == 0 {
+		t.Fatal("restored context did not reach the target model")
 	}
 	saved, err := f.Checkpoints.Load(ctx, f.Owner.OwnerID, f.Turn.Event.AssistantID)
 	testkit.RequireNoError(t, err)
-	state, decodeErr := decodeState(saved)
-	if decodeErr != nil || len(state.Inputs) == 0 || state.Inputs[0].Text != "old response without continuation state" || state.Inputs[0].ProviderState != nil {
-		t.Fatal("incompatible context was silently discarded")
+	state, err := decodeState(saved)
+	testkit.RequireNoError(t, err)
+	if len(state.Inputs) < 2 || state.Inputs[0].ProviderState != nil || state.Inputs[1].ProviderState.Source != inputs[1].ProviderState.Source {
+		t.Fatal("request projection changed stored history")
 	}
 }
 

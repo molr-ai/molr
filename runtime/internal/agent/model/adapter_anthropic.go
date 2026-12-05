@@ -97,7 +97,7 @@ func (anthropicAdapter) Encode(req Request, p Provider) ([]byte, error) {
 		}
 		if msg.sourceIndex >= 0 {
 			in := req.Inputs[msg.sourceIndex]
-			if in.ProviderState != nil && in.ProviderState.Source == p.source() {
+			if in.ProviderState != nil && in.ProviderState.Source.Protocol == AnthropicMessages {
 				var previous []anthropicBlock
 				if json.Unmarshal(in.ProviderState.Payload, &previous) != nil {
 					return nil, core.Invalid("provider_state", "invalid Anthropic continuation state")

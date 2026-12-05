@@ -15,7 +15,7 @@ Runtime 仍是单体 Go 服务。`internal/agent/model` 使用固定的内置协
 | `anthropic-messages` | 原生 Messages，`x-api-key` 认证，内容块、工具结果、SSE 与签名状态回传 |
 | `gemini-chat-completions` | Google 官方兼容接口，保留每个工具调用上的思考签名，不发送 `store` |
 | `minimax-chat-completions` | 兼容推理协议，加 `reasoning_split: true` 分离思考与正文 |
-| `reasoning-chat-completions` | 火山方舟、硅基流动、Z.AI；使用 `max_tokens`，保留同源 `reasoning_content`，不发送 `store` |
+| `reasoning-chat-completions` | 火山方舟、硅基流动、Z.AI；使用 `max_tokens`，回传可用的 `reasoning_content`，不发送 `store` |
 | `openai-chat-completions` | 通用 Chat Completions，使用 `max_completion_tokens`、`store: false`，不采纳 DeepSeek 扩展字段 |
 | `openrouter-chat-completions` | 使用 `max_tokens`；保留 `reasoning`／`reasoning_details`，不发送 `store` |
 | `deepseek-chat-completions` | 使用 `max_tokens`，不发送 OpenAI 的 `store` 参数；处理 `reasoning_content` 与 DeepSeek 缓存用量 |
@@ -38,11 +38,11 @@ Runtime 仍是单体 Go 服务。`internal/agent/model` 使用固定的内置协
 
 ## Anthropic 与 Gemini
 
-Anthropic 将首条系统指令置于顶层 `system`，将连续同角色内容合并为原生消息。批量工具结果先于补充图片输入。签名思考块保留原顺序，回传前核对来源与上下文中的正文、工具调用一致性。SSE 必须收到完整块、结束原因、输出用量和 `message_stop`；错误或中断不能记为成功。输入总量为普通输入加缓存读取；不主动请求缓存写入，非零缓存写入用量保留为待核对费用。目录按 `after_id` 分页，所有页共限 2 MiB、500 项，读取声明的 `max_input_tokens` 与 `max_tokens`。
+Anthropic 将首条系统指令置于顶层 `system`，将连续同角色内容合并为原生消息。批量工具结果先于补充图片输入。签名思考块保留原顺序，回传前核对内容块与上下文中的正文、工具调用是否一致。SSE 必须收到完整块、结束原因、输出用量和 `message_stop`；错误或中断不能记为成功。输入总量为普通输入加缓存读取；不主动请求缓存写入，非零缓存写入用量保留为待核对费用。目录按 `after_id` 分页，所有页共限 2 MiB、500 项，读取声明的 `max_input_tokens` 与 `max_tokens`。
 
-Gemini 使用官方 Chat Completions 兼容 API。流式组装保留每个工具调用的 `extra_content.google.thought_signature`，回传时同时匹配后端来源、调用 ID、函数名和参数；不回传任意扩展。二者专属状态参与上下文估算，仍不进入聊天正文。协议依据见 [Anthropic](https://platform.claude.com/docs/en/api/messages/create) 与 [Gemini 签名](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures)。
+Gemini 使用官方 Chat Completions 兼容 API。流式组装保留每个工具调用的 `extra_content.google.thought_signature`，回传时匹配调用 ID、函数名和参数，导入其他协议的工具调用时按 Gemini 约定给并行批次的首个调用添加迁移标记；不回传任意扩展。二者专属状态参与上下文估算，仍不进入聊天正文。协议依据见 [Anthropic](https://platform.claude.com/docs/en/api/messages/create) 与 [Gemini 签名](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures)。
 
-MiniMax、火山方舟、硅基流动与 Z.AI 共用兼容推理适配器，只回传同源 `reasoning_content`，不强制全部历史消息具有该字段，也不主动设置厂商思考开关。硅基流动目录添加 `sub_type=chat` 过滤。新增预设不附带自动价格。
+MiniMax、火山方舟、硅基流动与 Z.AI 共用兼容推理适配器，回传可用的推理文本，不强制全部历史消息具有该字段，也不主动设置厂商思考开关。硅基流动目录添加 `sub_type=chat` 过滤。新增预设不附带自动价格。
 
 LM Studio 使用通用 Chat Completions，默认本机扫描增加 1234 端口；只读 `/api/v0/models` 的类型、加载状态和兼容格式用于识别，不执行模型加载。保存后的模型发现沿用 `/v1/models`。
 
@@ -52,7 +52,7 @@ LM Studio 使用通用 Chat Completions，默认本机扫描增加 1234 端口�
 
 `pricing` 中美元／token 十进制字符串以有理数转换为微美元／百万 token，向上取整避免低估；缺失缓存价格使用普通输入费率。非零额外收费项无法在当前账本完整表达时不自动设置价格。发现报价存入 `ProviderPricing`，用户覆盖仍保存在 `Pricing`；刷新和模型配置都保留两者边界。有效自动价格以 `PricingInfo.Source=provider` 返回。
 
-适配器只回传同源状态中的 `reasoning_details`，无结构化块时回传 `reasoning`；原消息中的其他顶层扩展不进入请求。流式组装合并连续且身份一致的文本／摘要与签名片段，独立保留加密块和类型切换顺序，不单凭可能重复的 index 合并。回传状态纳入上下文估算，仍不进入聊天记录。
+OpenRouter 历史按原序回传 `reasoning_details`，其他协议的推理文本和无结构化块的历史通过 `reasoning` 发送；原消息中的其他顶层扩展不进入请求。流式组装合并连续且身份一致的文本／摘要与签名片段，独立保留加密块和类型切换顺序，不单凭可能重复的 index 合并。回传状态纳入上下文估算，仍不进入聊天记录。
 
 协议依据：[OpenRouter 快速开始](https://openrouter.ai/docs/quickstart)、[模型目录](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)、[推理状态](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)。协议、目录刷新及 WebUI 回归使用人工模型服务，在线模型效果需另行验证。
 
@@ -76,7 +76,7 @@ Runtime 当前只有一条基础系统指令，不拆分成多条。触发事件
 
 ## 后端专属状态
 
-`ProviderState` 包含 `Source` 和不透明 JSON `Payload`。来源绑定协议、Provider 资源 ID、模型 ID、模型名称和实际端点。DeepSeek 适配器只有在这些字段完全匹配时才回传推理内容；不同来源的状态不参与请求编码。不存在的推理字段与明确的空字符串分别保存。
+`ProviderState` 包含 `Source` 和不透明 JSON `Payload`。来源记录协议、提供商、模型与端点。切换模型或连接后，检查点仍保留各轮回复和工具记录。发送请求时，目标适配器读取原协议的文本、思考块或摘要，以目标协议支持的字段回传。签名、加密块与原生输出顺序仅按对应协议回传。缺失字段与显式空字符串在存储中有区别。DeepSeek 携带工具定义时，每条历史助理回复都需要 `reasoning_content`；没有可用文本的回复在请求中使用空字符串。
 
 适配器按已知字段解析状态，不把任意 JSON 合并进请求，避免覆盖角色、正文或工具调用。专属状态计入上下文大小限制，随标准消息写入上下文存储，由检查点引用，不发布到聊天记录。工作台可以查看原始状态和来源。
 
@@ -102,7 +102,7 @@ DeepSeek 协议依据：[Chat Completions](https://api-docs.deepseek.com/api/cre
 
 ## ChatGPT Responses
 
-`openai-responses` 用于管理员添加的 ChatGPT 套餐连接。请求固定为公开 `/v1/responses`，函数工具按 `molr` namespace 编码，system 消息转换为 developer，原样保留同源输出顺序、assistant phase 和 encrypted reasoning，使用显式历史和工具结果回放。SSE 必须收到 `response.completed` 才成功；额度错误保留结构化原因，禁止自动重试。
+`openai-responses` 用于管理员添加的 ChatGPT 套餐连接。请求固定为公开 `/v1/responses`，函数工具按 `molr` namespace 编码，system 消息转换为 developer，原样保留 Responses 输出顺序、assistant phase 和 encrypted reasoning，使用显式历史和工具结果回放。SSE 必须收到 `response.completed` 才成功；额度错误保留结构化原因，禁止自动重试。
 
 凭据由 Runtime 的 OAuth 适配器和现有 Vault 管理；刷新串行化并在使用新 access token 前原子保存轮换凭据。`PricingInfo.Basis=subscription-reference` 标识内部预算参考计价，预留、结算、组次数及并发限制继续走现有链路。
 

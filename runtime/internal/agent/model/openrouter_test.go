@@ -65,7 +65,7 @@ func TestOpenRouterStreamingToolContinuation(t *testing.T) {
 	if request.MaxTokens != 100 || request.Store != nil || request.MaxCompletionTokens != nil || request.Messages[1].Reply != "call" {
 		t.Fatalf("wrong wire contract: %s", encoded)
 	}
-	if text, err := ReplayedReasoning(input, p.source()); err != nil || text == nil || !strings.Contains(*text, "opaque-a") {
+	if text, err := ReplayedReasoning(input, p.Protocol); err != nil || text == nil || !strings.Contains(*text, "opaque-a") {
 		t.Fatal("context estimate omitted replayed state", err)
 	}
 	for _, change := range []func(*Provider){
@@ -78,8 +78,8 @@ func TestOpenRouterStreamingToolContinuation(t *testing.T) {
 		other := p
 		change(&other)
 		data, err := encodeRequest(req, other)
-		if err != nil || strings.Contains(string(data), "reasoning_details") {
-			t.Fatalf("state crossed backend boundary: %s %v", data, err)
+		if err != nil || strings.Contains(string(data), "reasoning_details") != (other.Protocol == OpenRouterChat) {
+			t.Fatalf("unexpected details projection: %s %v", data, err)
 		}
 	}
 }

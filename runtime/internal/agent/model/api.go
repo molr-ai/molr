@@ -60,8 +60,8 @@ const (
 	DeepSeekChat      Protocol = "deepseek-chat-completions"
 )
 
-// StateSource binds opaque provider state to the exact backend that issued it.
-// ModelName and Endpoint also protect against editing an existing resource.
+// StateSource identifies the backend for call identity and usage measurements.
+// Only Protocol selects the format of stored continuation data.
 type StateSource struct {
 	Protocol   Protocol
 	ResourceID core.ID
@@ -71,8 +71,8 @@ type StateSource struct {
 }
 
 // ProviderState retains the complete original assistant message, including
-// unknown extensions. Only its owning adapter selects fields to send; retaining
-// a field does not authorize forwarding it. The Loop persists it opaquely.
+// unknown extensions. Request adapters project supported fields from this
+// snapshot without changing it when the assistant switches models.
 type ProviderState struct {
 	Source  StateSource
 	Payload json.RawMessage

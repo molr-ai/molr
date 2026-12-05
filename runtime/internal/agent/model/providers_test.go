@@ -77,15 +77,15 @@ func TestAnthropicStreamingToolContinuationAndMedia(t *testing.T) {
 	if blocks[0].Type != "tool_result" || blocks[1].Type != "tool_result" || blocks[3].Type != "image" || blocks[3].Source.MediaType != "image/png" || blocks[len(blocks)-1].Text != "runtime notification" {
 		t.Fatalf("tool batch/media order: %s", encoded)
 	}
-	if reasoning, err := ReplayedReasoning(req.Inputs[2], p.source()); err != nil || reasoning == nil || !strings.Contains(*reasoning, "signed-state") {
+	if reasoning, err := ReplayedReasoning(req.Inputs[2], p.Protocol); err != nil || reasoning == nil || !strings.Contains(*reasoning, "signed-state") {
 		t.Fatal("missing context estimate", err)
 	}
 	for _, change := range []func(*Provider){func(p *Provider) { p.Model.ID = "other" }, func(p *Provider) { p.Model.ResourceID = "other" }, func(p *Provider) { p.Model.Name = "other" }, func(p *Provider) { p.Endpoint = "https://other.example/v1/messages" }, func(p *Provider) { p.Protocol = OpenAIChat }} {
 		other := p
 		change(&other)
 		data, err := encodeRequest(req, other)
-		if err != nil || strings.Contains(string(data), "signed-state") {
-			t.Fatalf("foreign state replayed: %s %v", data, err)
+		if err != nil || strings.Contains(string(data), "signed-state") != (other.Protocol == AnthropicMessages) {
+			t.Fatalf("unexpected signature projection: %s %v", data, err)
 		}
 	}
 	req.Inputs[2].Text = "changed"
@@ -182,8 +182,8 @@ func TestGeminiStreamingSignaturesStayOnTheirCalls(t *testing.T) {
 	}
 	p.Model.ID = "other"
 	encoded, err = encodeRequest(req, p)
-	if err != nil || strings.Contains(string(encoded), "signed") {
-		t.Fatal("foreign state replayed", err)
+	if err != nil || !strings.Contains(string(encoded), "signed") {
+		t.Fatal("lost Gemini signature after model switch", err)
 	}
 }
 func TestCompatibleReasoningState(t *testing.T) {
@@ -200,8 +200,8 @@ func TestCompatibleReasoningState(t *testing.T) {
 	}
 	p.Model.ID = "other"
 	data, err = encodeRequest(req, p)
-	if err != nil || strings.Contains(string(data), "private") {
-		t.Fatal("foreign reasoning", err)
+	if err != nil || !strings.Contains(string(data), "private") {
+		t.Fatal("lost reasoning after model switch", err)
 	}
 }
 
