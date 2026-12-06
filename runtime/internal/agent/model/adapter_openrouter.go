@@ -35,6 +35,14 @@ func readOpenRouterState(data []byte) (openRouterState, error) {
 	return state, nil
 }
 
+func openRouterReplay(state *ProviderState) (openRouterState, error) {
+	if state != nil && state.Source.Protocol == OpenRouterChat {
+		return readOpenRouterState(state.Payload)
+	}
+	text, err := portableReasoning(state)
+	return openRouterState{Reasoning: text}, err
+}
+
 func (openRouterChatAdapter) Encode(req Request, provider Provider) ([]byte, error) {
 	base, tools, err := chatInputs(req)
 	if err != nil {
@@ -49,11 +57,9 @@ func (openRouterChatAdapter) Encode(req Request, provider Provider) ([]byte, err
 		item := openRouterMessage{wireMessage: msg}
 		if msg.sourceIndex >= 0 {
 			in := req.Inputs[msg.sourceIndex]
-			if in.ProviderState != nil && in.ProviderState.Source == provider.source() {
-				item.openRouterState, err = readOpenRouterState(in.ProviderState.Payload)
-				if err != nil {
-					return nil, err
-				}
+			item.openRouterState, err = openRouterReplay(in.ProviderState)
+			if err != nil {
+				return nil, err
 			}
 		}
 		messages = append(messages, item)

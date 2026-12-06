@@ -12,7 +12,7 @@
 | 协议 | Chat Completions |
 | 认证 | API Key |
 
-选择「Z.AI」，填写 Z.AI 标准 API Key。该预设与中国区智谱预设独立，保留 Z.AI 身份与同源 `reasoning_content`，不会强制开启特定模型的思考模式。目录不可用时可保存后手动添加模型。GLM Coding Plan 的专用端点和订阅权益不属于此标准 API 预设；订阅接入见[模型接入概览](../models.md#如何接入订阅套餐)。
+选择「Z.AI」，填写 Z.AI 标准 API Key。该预设与中国区智谱预设独立，保留 Z.AI 身份与可用的 `reasoning_content`，不会强制开启特定模型的思考模式。目录不可用时可保存后手动添加模型。GLM Coding Plan 的专用端点和订阅权益不属于此标准 API 预设；订阅接入见[模型接入概览](../models.md#如何接入订阅套餐)。
 
 按[通用连接步骤](../models.md#连接提供商)测试、保存并刷新模型；Anthropic 自动补齐 `/messages`，其他预设补齐 `/chat/completions`。
 

@@ -12,7 +12,7 @@ Return to the [model connection overview](../models.md). Molr provides a Z.AI pr
 | Protocol | Chat Completions |
 | Authentication | API Key |
 
-Select “Z.AI” and enter a standard Z.AI API key. The preset is separate from the Chinese Zhipu platform and preserves Z.AI identity and same-source `reasoning_content` without forcing a model-specific thinking mode. Add models manually after saving if discovery is unavailable. GLM Coding Plan endpoints and subscription entitlements are outside this standard API preset; see the [connection overview](../models.md#how-to-connect-subscription-plans).
+Select “Z.AI” and enter a standard Z.AI API key. The preset is separate from the Chinese Zhipu platform and preserves Z.AI identity and available `reasoning_content` without forcing a model-specific thinking mode. Add models manually after saving if discovery is unavailable. GLM Coding Plan endpoints and subscription entitlements are outside this standard API preset; see the [connection overview](../models.md#how-to-connect-subscription-plans).
 
 Follow the [connection steps](../models.md#connecting-providers) to test, save, and refresh models. Anthropic appends `/messages`; other presets append `/chat/completions`.
 

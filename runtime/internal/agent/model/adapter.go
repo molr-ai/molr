@@ -35,10 +35,8 @@ func adapterFor(protocol Protocol) (protocolAdapter, error) {
 		return geminiChatAdapter{}, nil
 	case MiniMaxChat:
 		return reasoningChatAdapter{splitThinking: true}, nil
-	case ReasoningChat:
+	case ReasoningChat, DeepSeekChat:
 		return reasoningChatAdapter{}, nil
-	case DeepSeekChat:
-		return deepSeekChatAdapter{}, nil
 	default:
 		return nil, core.Invalid("protocol", "unsupported model protocol")
 	}
@@ -46,7 +44,7 @@ func adapterFor(protocol Protocol) (protocolAdapter, error) {
 
 func (p Provider) source() StateSource { return p.StateSource() }
 
-// StateSource identifies the backend whose continuation fields can be replayed.
+// StateSource records the backend for request identity, usage baselines and response provenance.
 func (p Provider) StateSource() StateSource {
 	protocol := p.Protocol
 	if protocol == "" {

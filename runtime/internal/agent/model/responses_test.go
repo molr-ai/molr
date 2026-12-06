@@ -29,7 +29,7 @@ func TestResponsesToolHistoryAndSubscriptionParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	req = resumed
-	if reasoning, err := ReplayedReasoning(req.Inputs[2], p.source()); err != nil || reasoning == nil || !strings.Contains(*reasoning, "opaque") {
+	if reasoning, err := ReplayedReasoning(req.Inputs[2], p.Protocol); err != nil || reasoning == nil || !strings.Contains(*reasoning, "opaque") {
 		t.Fatal("reasoning missing from context estimate", err)
 	}
 	body, err := adapter.Encode(req, p)
@@ -50,8 +50,8 @@ func TestResponsesToolHistoryAndSubscriptionParameters(t *testing.T) {
 	}
 	p.Model.ID = "other"
 	body, err = adapter.Encode(req, p)
-	if err != nil || strings.Contains(string(body), "opaque") {
-		t.Fatal("cross-model reasoning replay")
+	if err != nil || !strings.Contains(string(body), "opaque") {
+		t.Fatal("lost native Responses history on model switch")
 	}
 }
 func TestResponsesStreamRequiresCompletionAndMapsLimits(t *testing.T) {

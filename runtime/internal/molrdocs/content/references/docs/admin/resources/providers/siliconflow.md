@@ -10,7 +10,7 @@
 | 协议 | Chat Completions |
 | 认证 | API Key |
 
-使用硅基流动 API Key。模型发现请求 `/models?sub_type=chat`，只查询聊天模型；推理保留同源 `reasoning_content`。工具调用和图片能力取决于实际托管模型，不能依据提供商身份统一开启。此预设不接入 embedding、reranker 或图像生成接口。
+使用硅基流动 API Key。模型发现请求 `/models?sub_type=chat`，只查询聊天模型；推理保留可用的 `reasoning_content`。工具调用和图片能力取决于实际托管模型，不能依据提供商身份统一开启。此预设不接入 embedding、reranker 或图像生成接口。
 
 按[通用连接步骤](https://molr.ai/zh/docs/admin/resources/models/#连接提供商)测试、保存并刷新模型；Anthropic 自动补齐 `/messages`，其他预设补齐 `/chat/completions`。
 

@@ -16,6 +16,6 @@ Follow the [shared connection steps](../models.md#connecting-providers) to test,
 
 ## Capabilities and validation
 
-Verify consecutive tool calls and reasoning-state replay. If changing backends produces a context-incompatibility error, reset assistant context as instructed; do not fabricate reasoning fields. Automatic prices come from the current price configuration; manual prices do not change the protocol.
+Verify consecutive tool calls and reasoning-state replay. After switching from another model, requests with tools replay available reasoning text. A prior reply without reasoning text uses an empty string in that request. Automatic prices come from the current price configuration; manual prices do not change the protocol.
 
 Usage and prices depend on the actual API product; website membership does not substitute for API authorization. See the [overview](../models.md) for networking, credentials, and budgets.

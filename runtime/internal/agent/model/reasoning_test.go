@@ -56,7 +56,7 @@ func TestReasoningRequestPresenceAndBounds(t *testing.T) {
 		})
 	}
 }
-func TestAdaptersIsolateProviderStateAndWireParameters(t *testing.T) {
+func TestAdaptersProjectReasoningForTargetProtocol(t *testing.T) {
 	provider := reasoningProvider()
 	text := "private-provider-state"
 	state := privateState(deepSeekState{ReasoningContent: &text}, provider)
@@ -68,10 +68,10 @@ func TestAdaptersIsolateProviderStateAndWireParameters(t *testing.T) {
 		tokenField string
 	}{
 		{"same", func(*Provider) {}, true, "max_tokens"},
-		{"provider changed", func(p *Provider) { p.Model.ResourceID = "other" }, false, "max_tokens"},
-		{"model id changed", func(p *Provider) { p.Model.ID = "other" }, false, "max_tokens"},
-		{"model name changed", func(p *Provider) { p.Model.Name = "other" }, false, "max_tokens"},
-		{"endpoint changed", func(p *Provider) { p.Endpoint = "https://other.example/chat/completions" }, false, "max_tokens"},
+		{"provider changed", func(p *Provider) { p.Model.ResourceID = "other" }, true, "max_tokens"},
+		{"model id changed", func(p *Provider) { p.Model.ID = "other" }, true, "max_tokens"},
+		{"model name changed", func(p *Provider) { p.Model.Name = "other" }, true, "max_tokens"},
+		{"endpoint changed", func(p *Provider) { p.Endpoint = "https://other.example/chat/completions" }, true, "max_tokens"},
 		{"protocol changed", func(p *Provider) { p.Protocol = OpenAIChat }, false, "max_completion_tokens"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,7 +99,7 @@ func TestAdaptersIsolateProviderStateAndWireParameters(t *testing.T) {
 			message := wire["messages"].([]any)[0].(map[string]any)
 			_, exists := message["reasoning_content"]
 			if exists != tc.reasoning || strings.Contains(string(body), text) != tc.reasoning {
-				t.Fatalf("foreign provider state leaked: %s", body)
+				t.Fatalf("unexpected reasoning projection: %s", body)
 			}
 			if message["content"] != "public content" || len(message["tool_calls"].([]any)) != 1 {
 				t.Fatal("portable content or tool calls were lost")
@@ -148,43 +148,101 @@ func TestDeepSeekStateCannotOverridePortableMessages(t *testing.T) {
 	testkit.RequireCode(t, err, core.InvalidArgument)
 }
 
-func TestDeepSeekRejectsIncompleteToolContextBeforeDispatch(t *testing.T) {
-	provider := reasoningProvider()
-	empty, text := "", "original reasoning"
-	foreign := provider
-	foreign.Model.ID = "different-model"
-	for _, tc := range []struct {
-		name  string
-		state *ProviderState
-		valid bool
+func TestDeepSeekProjectsMissingReasoningForToolRequests(t *testing.T) {
+	p := reasoningProvider()
+	for _, state := range []*ProviderState{nil, privateState(deepSeekState{}, p), privateState(json.RawMessage(`{"reasoning_content":null}`), p)} {
+		req := Request{Inputs: []Input{{Role: Assistant, Text: "prior answer", ProviderState: state}}, MaxOutputTokens: 16}
+		for _, withTools := range []bool{false, true} {
+			if withTools {
+				req.Tools = []ToolDefinition{{Name: "read", InputSchema: json.RawMessage(`{}`)}}
+			}
+			body, err := encodeRequest(req, p)
+			testkit.RequireNoError(t, err)
+			var wire struct{ Messages []map[string]any }
+			testkit.RequireNoError(t, json.Unmarshal(body, &wire))
+			got, present := wire.Messages[0]["reasoning_content"]
+			if present != withTools || present && got != "" || wire.Messages[0]["content"] != "prior answer" {
+				t.Fatalf("unexpected DeepSeek history: %s", body)
+			}
+		}
+	}
+}
+
+func TestMixedProtocolHistorySurvivesRoundTrip(t *testing.T) {
+	// Store this history once, then use the same restored messages for every switch.
+	cases := []struct {
+		protocol Protocol
+		payload  string
+		text     string
 	}{
-		{"missing", nil, false},
-		{"foreign", privateState(deepSeekState{ReasoningContent: &text}, foreign), false},
-		{"missing field", privateState(deepSeekState{}, provider), false},
-		{"null field", &ProviderState{Source: provider.source(), Payload: json.RawMessage(`{"reasoning_content":null}`)}, false},
-		{"explicit empty", privateState(deepSeekState{ReasoningContent: &empty}, provider), true},
-		{"complete", privateState(deepSeekState{ReasoningContent: &text}, provider), true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := Request{Inputs: []Input{{Role: Assistant, Text: "previous final answer", ProviderState: tc.state}}, Tools: []ToolDefinition{{Name: "read", InputSchema: json.RawMessage(`{}`)}}, MaxOutputTokens: 16}
-			_, err := encodeRequest(req, provider)
-			if tc.valid {
+		{OpenAIChat, `{"reasoning_content":"OpenAI-compatible text","vendor":"opaque-secret"}`, "OpenAI-compatible text"},
+		{OpenAIChat, `{"reasoning_content":{"type":"vendor"},"reasoning":"alternate text"}`, "alternate text"},
+		{MiniMaxChat, `{"reasoning_content":"MiniMax text"}`, "MiniMax text"},
+		{ReasoningChat, `{"reasoning_content":"compatible text"}`, "compatible text"},
+		{DeepSeekChat, `{"reasoning_content":"DeepSeek text"}`, "DeepSeek text"},
+		{OpenRouterChat, `{"reasoning_details":[{"type":"reasoning.encrypted","data":"opaque-secret"},{"type":"reasoning.text","text":"router text","signature":"opaque-secret"}]}`, "router text"},
+		{AnthropicMessages, `[{"type":"thinking","thinking":"Claude text","signature":"opaque-secret"},{"type":"redacted_thinking","data":"opaque-secret"},{"type":"tool_use","id":"call","name":"lookup","input":{}}]`, "Claude text"},
+		{GeminiChat, `{"tool_calls":[{"id":"call","type":"function","function":{"name":"lookup","arguments":"{}"},"extra_content":{"google":{"thought_signature":"opaque-secret"}}}]}`, ""},
+		{OpenAIResponses, `[{"type":"reasoning","encrypted_content":"opaque-secret","summary":[{"type":"summary_text","text":"Responses summary"}]},{"type":"function_call","call_id":"call","name":"lookup","arguments":"{}"}]`, "Responses summary"},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.protocol), func(t *testing.T) {
+			origin := Provider{Protocol: tc.protocol, Model: Model{ID: "previous", ResourceID: "original", Name: "previous"}, Endpoint: "https://previous.example"}
+			req := Request{
+				Inputs: []Input{
+					{Role: User, Text: "question"},
+					{Role: Assistant, ProviderState: privateState(json.RawMessage(tc.payload), origin),
+						Calls: []ToolCall{{ID: "call", Name: "lookup", Arguments: json.RawMessage(`{}`)}}},
+					{Role: Tool, ReplyTo: "call", Text: "lookup result"},
+				},
+				Tools:           []ToolDefinition{{Name: "lookup", InputSchema: json.RawMessage(`{}`)}},
+				MaxOutputTokens: 64,
+			}
+			saved, err := json.Marshal(req)
+			testkit.RequireNoError(t, err)
+			var restored Request
+			testkit.RequireNoError(t, json.Unmarshal(saved, &restored))
+			for _, target := range []Protocol{OpenAIChat, MiniMaxChat, ReasoningChat, DeepSeekChat, OpenRouterChat, AnthropicMessages, GeminiChat, OpenAIResponses} {
+				dest := reasoningProvider()
+				dest.Protocol = target
+				body, err := encodeRequest(restored, dest)
 				testkit.RequireNoError(t, err)
-			} else {
-				testkit.RequireCode(t, err, core.FailedPrecondition)
-				if core.ReasonOf(err) != "model_context_incompatible" {
-					t.Fatalf("missing actionable reason: %v", err)
+				if !strings.Contains(string(body), "lookup result") || !strings.Contains(string(body), `"call"`) || !strings.Contains(string(body), `"lookup"`) {
+					t.Fatalf("%s lost tool history: %s", target, body)
+				}
+				if target != tc.protocol && strings.Contains(string(body), "opaque-secret") {
+					t.Fatalf("%s received an unrelated native field: %s", target, body)
+				}
+				switch target {
+				case DeepSeekChat, MiniMaxChat, ReasoningChat, OpenRouterChat:
+					var wire struct{ Messages []map[string]any }
+					testkit.RequireNoError(t, json.Unmarshal(body, &wire))
+					key := "reasoning_content"
+					if target == OpenRouterChat {
+						if tc.protocol == OpenRouterChat {
+							continue
+						}
+						key = "reasoning"
+					}
+					got, ok := wire.Messages[1][key]
+					if tc.text != "" || target == DeepSeekChat {
+						if got != tc.text {
+							t.Fatalf("%s field %s = %#v, want %q", target, key, got, tc.text)
+						}
+					} else if ok {
+						t.Fatalf("unexpected %s in %s", key, body)
+					}
+				case GeminiChat:
+					if tc.protocol != GeminiChat && !strings.Contains(string(body), geminiImportedSignature) {
+						t.Fatalf("missing prior tool signature migration marker: %s", body)
+					}
 				}
 			}
-			// Ordinary chat and other adapters do not require DeepSeek state.
-			req.Tools = nil
-			_, err = encodeRequest(req, provider)
+			after, err := json.Marshal(restored)
 			testkit.RequireNoError(t, err)
-			other := provider
-			other.Protocol = OpenAIChat
-			req.Tools = []ToolDefinition{{Name: "read", InputSchema: json.RawMessage(`{}`)}}
-			_, err = encodeRequest(req, other)
-			testkit.RequireNoError(t, err)
+			if string(after) != string(saved) {
+				t.Fatal("encoding modified the checkpoint")
+			}
 		})
 	}
 }

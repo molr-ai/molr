@@ -491,7 +491,7 @@ test('workbench names the denied model after the assistant switches models', asy
   const inspect = async () => {
     await page.goto(`/#/workbench/${assistant.ID}`);
     await page.reload();
-    await page.locator('.trajectory-record--model .trajectory-record-body').last().click();
+    await page.locator(`[data-record-id="${runID}:model:${denial.OperationID}"] .trajectory-record-body`).click();
   };
   await inspect();
   const reason = page.locator('.workbench-reason');
@@ -500,10 +500,10 @@ test('workbench names the denied model after the assistant switches models', asy
   // Historical authorization records contain the ID alone.
   const historical = { ...payload.Data };
   delete historical.ModelName;
-  await page.route(`**${path}`, route => route.fulfill({ json: { ...payload, Data: historical } }));
+  await page.route(url => url.pathname === path, route => route.fulfill({ json: { ...payload, Data: historical } }));
   await inspect();
   await expect(reason).toContainText(`this model (${name})`);
-  await page.route('**/api/models', route => route.fulfill({ json: [] }));
+  await page.route(url => url.pathname === '/api/models', route => route.fulfill({ json: [] }));
   await inspect();
   await expect(reason).toContainText(`this model (${assistant.ModelID})`);
 });

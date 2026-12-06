@@ -15,7 +15,7 @@ Currently, seven protocols are integrated:
 | `anthropic-messages` | Native Messages, `x-api-key` authentication, content blocks, tool results, SSE, and signed state replay |
 | `gemini-chat-completions` | Google’s official compatibility API; retains per-call thought signatures and omits `store` |
 | `minimax-chat-completions` | Compatible reasoning with `reasoning_split: true` to separate thinking from visible text |
-| `reasoning-chat-completions` | Volcengine, SiliconFlow, and Z.AI; uses `max_tokens`, replays same-source `reasoning_content`, omits `store` |
+| `reasoning-chat-completions` | Volcengine, SiliconFlow, and Z.AI; uses `max_tokens`, replays available `reasoning_content`, omits `store` |
 | `openai-chat-completions` | Generic Chat Completions, using `max_completion_tokens` and `store: false`, does not adopt DeepSeek extension fields |
 | `openrouter-chat-completions` | Uses `max_tokens`; preserves `reasoning`/`reasoning_details`, without `store` |
 | `deepseek-chat-completions` | Uses `max_tokens`, does not send OpenAI's `store` parameter; handles `reasoning_content` and DeepSeek cache usage |
@@ -38,11 +38,11 @@ Bailian (`bailian`), Zhipu (`zhipu`), and Moonshot (`moonshot`) are consistent w
 
 ## Anthropic and Gemini
 
-Anthropic maps the first system instruction to top-level `system` and combines consecutive same-role blocks into native messages. Batched tool results precede supplemental images. Signed thinking blocks retain their order; replay checks source identity and consistency with the context text and tool calls. SSE requires complete blocks, a stop reason, output usage, and `message_stop`; errors and interruptions cannot establish success. Total input includes ordinary input plus cache reads. Cache writes are not requested; nonzero cache-write usage requires cost reconciliation. Model discovery follows `after_id` pagination, bounded at 2 MiB and 500 entries across all pages, and reads declared `max_input_tokens` and `max_tokens`.
+Anthropic maps the first system instruction to top-level `system` and combines consecutive same-role blocks into native messages. Batched tool results precede supplemental images. Signed thinking blocks retain their order; replay checks consistency with the context text and tool calls. SSE requires complete blocks, a stop reason, output usage, and `message_stop`; errors and interruptions cannot establish success. Total input includes ordinary input plus cache reads. Cache writes are not requested; nonzero cache-write usage requires cost reconciliation. Model discovery follows `after_id` pagination, bounded at 2 MiB and 500 entries across all pages, and reads declared `max_input_tokens` and `max_tokens`.
 
-Gemini uses the official Chat Completions compatibility API. Stream assembly retains each tool call’s `extra_content.google.thought_signature`; replay matches backend identity, call ID, function name, and arguments, without forwarding arbitrary extensions. Both adapters include continuation state in context estimates and keep it out of chat messages. References: [Anthropic](https://platform.claude.com/docs/en/api/messages/create) and [Gemini signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures).
+Gemini uses the official Chat Completions compatibility API. Stream assembly retains each tool call’s `extra_content.google.thought_signature`; replay matches call ID, function name, and arguments. Imported tool-call batches use Gemini’s migration marker on the first call. Both adapters include continuation state in context estimates and keep it out of chat messages. References: [Anthropic](https://platform.claude.com/docs/en/api/messages/create) and [Gemini signatures](https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures).
 
-MiniMax, Volcengine, SiliconFlow, and Z.AI share a compatible reasoning adapter that replays only same-source `reasoning_content`, without requiring it on every historical message or forcing vendor thinking switches. SiliconFlow discovery filters with `sub_type=chat`. New presets do not include automatic tariffs.
+MiniMax, Volcengine, SiliconFlow, and Z.AI share a compatible reasoning adapter that replays available reasoning text, without requiring it on every historical message or forcing vendor thinking switches. SiliconFlow discovery filters with `sub_type=chat`. New presets do not include automatic tariffs.
 
 LM Studio uses generic Chat Completions and adds port 1234 to local scanning. Read-only `/api/v0/models` type, load-state, and compatibility metadata identify the service without loading models. Saved connections continue to discover through `/v1/models`.
 
@@ -52,7 +52,7 @@ The `openrouter` preset explicitly selects its dedicated protocol while reusing 
 
 Decimal USD/token strings in `pricing` are converted with rational arithmetic to micro-USD per million tokens, rounding upward. Missing cache discounts use the ordinary input rate. Nonzero extra charges that cannot be fully represented in the ledger prevent automatic pricing. Discovered tariffs live in `ProviderPricing`; owner overrides remain in `Pricing`. Refresh and configuration preserve this distinction. Effective automatic prices return `PricingInfo.Source=provider`.
 
-The adapter replays only same-source `reasoning_details`, falling back to `reasoning` when structured blocks are absent. Other top-level message extensions never enter requests. Streaming assembly merges consecutive text/summary and signature fragments with matching identities, keeping encrypted blocks separate and preserving type transitions; repeated indices alone do not identify blocks. Replayed state participates in context estimates and stays out of chat history.
+OpenRouter history replays `reasoning_details` in order. Text from other protocols and history without structured blocks use `reasoning`. Other top-level message extensions never enter requests. Streaming assembly merges consecutive text/summary and signature fragments with matching identities, keeping encrypted blocks separate and preserving type transitions; repeated indices alone do not identify blocks. Replayed state participates in context estimates and stays out of chat history.
 
 References: [OpenRouter quickstart](https://openrouter.ai/docs/quickstart), [model catalog](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties), and [reasoning state](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens). Protocol, refresh, and WebUI regressions use synthetic model servers; online model behavior requires separate validation.
 
@@ -76,7 +76,7 @@ Dreaming uses an independent `system + user` request: system comes from a fixed 
 
 ## Backend-Specific State
 
-`ProviderState` contains `Source` and opaque JSON `Payload`. The source binds the protocol, Provider resource ID, model ID, model name, and actual endpoint. The DeepSeek adapter only returns reasoning content when these fields match completely; state from different sources does not participate in request encoding. Non-existent reasoning fields and explicit empty strings are saved separately.
+`ProviderState` contains `Source` and opaque JSON `Payload`. The source records the protocol, provider, model, and endpoint. Switching models or connections preserves historical replies and tool records in the checkpoint. When building a request, the target adapter reads available reasoning text, thinking blocks, or summaries and encodes the fields its protocol supports. Signatures, encrypted blocks, and native output ordering use their corresponding protocol. Storage distinguishes a missing field from an explicit empty string. DeepSeek requests with tools require `reasoning_content` on every historical assistant message. Turns with no available text use an empty string in the request.
 
 Adapters parse state based on known fields, not merging arbitrary JSON into requests, to avoid overwriting roles, body, or tool calls. Dedicated state counts towards context size limits, is written to the context store with standard messages, is referenced by checkpoints, and is not published to chat records. The workbench can view raw state and source.
 
@@ -102,7 +102,7 @@ Deployment configuration `diagnostics.model_responses` defaults to `false`, inde
 
 ## ChatGPT Responses
 
-`openai-responses` serves administrator-managed ChatGPT plan connections at the public `/v1/responses` endpoint. Functions use the `molr` namespace, system messages become developer messages, and same-source output order, assistant phase, and encrypted reasoning are preserved with explicit history and tool outputs. SSE succeeds only after `response.completed`; quota errors retain their structured reason and are not automatically retried.
+`openai-responses` serves administrator-managed ChatGPT plan connections at the public `/v1/responses` endpoint. Functions use the `molr` namespace, system messages become developer messages, and Responses output order, assistant phase, and encrypted reasoning are preserved with explicit history and tool outputs. SSE succeeds only after `response.completed`; quota errors retain their structured reason and are not automatically retried.
 
 The Runtime OAuth adapter and existing Vault manage credentials. Refreshes are serialized and rotating credentials are saved atomically before using the renewed access token. `PricingInfo.Basis=subscription-reference` identifies internal reference valuation; reservations, settlement, group call limits, and concurrency reuse existing accounting.
 
