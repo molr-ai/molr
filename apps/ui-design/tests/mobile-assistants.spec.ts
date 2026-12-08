@@ -5,9 +5,8 @@ import type { Locator, Page } from '@playwright/test';
 test.use({ hasTouch: true });
 
 async function mobile(page: Page) {
-  await page.goto('/#interfaces');
-  await page.evaluate(() => { localStorage.removeItem('molr-assistant-prototype-v1'); localStorage.setItem('molr-ui-design-locale', 'en'); });
-  await page.reload();
+  await page.addInitScript(() => localStorage.setItem('molr-ui-design-locale', 'en'));
+  await page.goto('/#interfaces', { waitUntil: 'domcontentloaded' });
   await page.locator('#interfaces').getByRole('tab', { name: 'Mobile', exact: true }).click();
   return page.locator('#interfaces').getByRole('tabpanel').first().locator(':scope > div:not([hidden])');
 }
@@ -96,7 +95,7 @@ test('resetting demo badges restores unread messages without resetting conversat
   await reset.click();
   await expect(ui.locator('.ip-mobile-nav .assistant-unread')).toHaveText('4');
 
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#interfaces').getByRole('tab', { name: 'Mobile', exact: true }).click();
   await expect(list.getByRole('button', { name: '旅行助理', exact: true }).locator('.assistant-unread')).toHaveText('1');
   await list.getByRole('button', { name: '旅行助理', exact: true }).click();
