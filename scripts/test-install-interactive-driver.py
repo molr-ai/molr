@@ -15,19 +15,30 @@ DRIVER = ROOT / 'scripts/test-install-interactive.py'
 
 
 class InteractiveDriverTests(unittest.TestCase):
-    def invoke(self, source, timeout=3, terminate_timeout=.2):
+    def invoke(self, source, timeout=3, terminate_timeout=.2, *, wait_for_prompt=False):
         # Import in a separate process so PTY output and exit status follow the
         # actual command-line path, while deadline tests finish quickly.
         launcher = '''
-import importlib.util, sys
+import importlib.util, select, sys
 spec = importlib.util.spec_from_file_location('driver', sys.argv[1])
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
+if '--wait-for-prompt' in sys.argv[5:]:
+    fork = driver.pty.fork
+    def fork_ready_fixture():
+        pid, terminal = fork()
+        if pid:
+            # The outer subprocess timeout bounds startup. Leave the prompt
+            # on the PTY and start the driver's short deadline once it is ready.
+            select.select([terminal], [], [])
+        return pid, terminal
+    driver.pty.fork = fork_ready_fixture
 sys.exit(driver.run([sys.executable, '-c', sys.argv[2]], timeout=float(sys.argv[3]), terminate_timeout=float(sys.argv[4])))
 '''
-        return subprocess.run([sys.executable, '-c', launcher, str(DRIVER), source,
-                               str(timeout), str(terminate_timeout)],
-                              capture_output=True, text=True, timeout=8)
+        args = [sys.executable, '-c', launcher, str(DRIVER), source, str(timeout), str(terminate_timeout)]
+        if wait_for_prompt:
+            args.append('--wait-for-prompt')
+        return subprocess.run(args, capture_output=True, text=True, timeout=8)
 
     def test_current_installer_prompt_accepts_personal_default_across_chunks(self):
         source = (ROOT / 'runtime/internal/installation/setup.go').read_text()
@@ -103,30 +114,30 @@ os._exit(7)
         with tempfile.TemporaryDirectory() as directory:
             pid_path = Path(directory) / 'child.pid'
             source = f'''
-import os, signal
+import os, signal, time
 from pathlib import Path
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
-Path({str(pid_path)!r}).write_text(str(os.getpid()))
+Path({str(pid_path)!r}).write_text(f'{{os.getpid()}} {{time.monotonic()}}')
 print('Unknown installer question: ', end='', flush=True)
 input()
 print('UNEXPECTED_ANSWER', flush=True)
 '''
-            started = time.monotonic()
             try:
-                result = self.invoke(source, timeout=.5, terminate_timeout=.1)
+                result = self.invoke(source, timeout=.5, terminate_timeout=.1, wait_for_prompt=True)
+                self.assertIn('Unknown installer question: ', result.stdout, result.stderr)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('Interactive installer did not complete', result.stderr)
                 self.assertNotIn('UNEXPECTED_ANSWER', result.stdout)
-                self.assertLess(time.monotonic() - started, 5)
-                pid = int(pid_path.read_text())
+                pid, ready_at = pid_path.read_text().split()
+                self.assertLess(time.monotonic() - float(ready_at), 5)
                 with self.assertRaises(ProcessLookupError):
-                    os.kill(pid, 0)
+                    os.kill(int(pid), 0)
             finally:
                 # Bound cleanup even if the driver regresses and the outer
                 # subprocess timeout fires; the fixture owns this PTY group.
                 if pid_path.exists():
                     try:
-                        os.killpg(int(pid_path.read_text()), signal.SIGKILL)
+                        os.killpg(int(pid_path.read_text().split()[0]), signal.SIGKILL)
                     except ProcessLookupError:
                         pass
 
