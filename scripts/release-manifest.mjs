@@ -21,5 +21,7 @@ const assets = platforms.filter(p => p.channels.includes(channel)).map(p => {
   if (readFileSync(`${archive}.sha256`, 'utf8') !== `${sha256}  ${file}\n`) throw new Error('Release checksum mismatch');
   return { id: p.id, os: p.os, arch: p.arch, label: p.label, aliases: p.aliases, requirements: p.requirements, file, sha256, url: `${base}/${file}`, checksum_url: `${base}/${file}.sha256` };
 });
-const manifest = validateManifest({ schema: 1, version, channel, commit, published_at: publishedAt, notes_url: `https://github.com/${values.repository}/releases/tag/v${version}`, platforms: assets });
+const protocol = Number(/^const ProtocolVersion = (\d+)$/m.exec(readFileSync(new URL("../runtime/internal/sandboxmanager/api.go", import.meta.url), "utf8"))?.[1]);
+if (!Number.isInteger(protocol) || protocol < 1) throw new Error("Missing sandbox protocol");
+const manifest = validateManifest({ schema: 1, sandbox_protocol: protocol, version, channel, commit, published_at: publishedAt, notes_url: `https://github.com/${values.repository}/releases/tag/v${version}`, platforms: assets });
 writeFileSync(resolve(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

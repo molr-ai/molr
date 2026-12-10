@@ -89,6 +89,10 @@ func (e *Engine) apt(packages ...string) error {
 		return err
 	}
 	prefix = append(prefix, "env", "DEBIAN_FRONTEND=noninteractive", "apt-get")
+	if e.Options.SandboxLoopback {
+		_, err = e.run(append(append(append([]string{}, prefix...), "--no-download", "--no-remove", "install", "-y", "-o", "Dpkg::Options::=--force-confold"), packages...), false)
+		return err
+	}
 	if _, err = e.run(append(append([]string{}, prefix...), "update"), false); err != nil {
 		return err
 	}

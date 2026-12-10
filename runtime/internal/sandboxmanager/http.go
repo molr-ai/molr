@@ -87,6 +87,11 @@ func Handler(m *Manager, token core.Secret) (http.Handler, error) {
 				return nil
 			}
 			switch r.URL.Path {
+			case "/v2/sandbox/maintenance":
+				var q maintenanceRequest
+				if err = decode(&q); err == nil {
+					value, err = m.maintain(r.Context(), q)
+				}
 			case "/v2/sandbox/programs":
 				var q hostprograms.Request
 				if err = decode(&q); err == nil {

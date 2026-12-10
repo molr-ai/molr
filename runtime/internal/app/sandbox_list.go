@@ -59,7 +59,7 @@ func (s *sandboxRouter) listSandboxes(ctx context.Context, p core.Principal) ([]
 func (s *sandboxRouter) checkSandbox(ctx context.Context, p core.Principal, c sandboxConnection) sandboxView {
 	v := c.View
 	v.CheckedAt = time.Now()
-	if v.State == "disconnected" {
+	if v.State == "disconnected" || c.Management != nil && v.State != "available" {
 		return v
 	}
 	check, cancel := context.WithTimeout(ctx, 3*time.Second)

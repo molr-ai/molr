@@ -29,7 +29,10 @@ import (
 )
 
 type sandboxView struct {
-	ConnectionReason                       string `json:",omitempty"`
+	Method                                 string  `json:",omitempty"`
+	OperationID                            core.ID `json:",omitempty"`
+	Maintenance                            string  `json:",omitempty"`
+	ConnectionReason                       string  `json:",omitempty"`
 	CheckedAt                              time.Time
 	ID                                     core.ID
 	Name, Endpoint, PublicKeySHA256, State string
@@ -38,12 +41,14 @@ type sandboxView struct {
 	Info                                   sm.Info
 }
 type sandboxConnection struct {
-	OwnerID core.ID
-	View    sandboxView
-	Secret  []byte
-	Digest  string
+	Management *nodeTarget `json:",omitempty"`
+	OwnerID    core.ID
+	View       sandboxView
+	Secret     []byte
+	Digest     string
 }
 type sandboxRouter struct {
+	managed       *sandboxManagement
 	programs      *hostprograms.Catalog
 	remoteRuntime *sandboxruntime.Remote
 	adapters      adapters
@@ -73,22 +78,32 @@ func (s *sandboxRouter) connection(ctx context.Context, p core.Principal, id cor
 	if err != nil {
 		return c, err
 	}
-	if c.OwnerID != catalog.Scope || c.View.ID != id || c.View.State == "disconnected" {
+	if c.OwnerID != catalog.Scope || c.View.ID != id || c.View.State == "disconnected" || c.Management != nil && c.View.State != "available" {
 		return c, denied()
 	}
 	return c, nil
 }
-func (s *sandboxRouter) client(ctx context.Context, p core.Principal, c sandboxConnection) (*sm.Client, error) {
+func (s *sandboxRouter) nodeToken(c sandboxConnection) (core.Secret, error) {
 	if len(c.Secret) < s.cipher.NonceSize() {
-		return nil, denied()
+		return core.Secret{}, denied()
 	}
 	nonce := c.Secret[:s.cipher.NonceSize()]
 	data, err := s.cipher.Open(nil, nonce, c.Secret[s.cipher.NonceSize():], []byte(persistence.Key(c.OwnerID, c.View.ID)))
 	if err != nil {
-		return nil, denied()
+		return core.Secret{}, denied()
 	}
 	defer clear(data)
-	return s.newClient(p, c.View.Endpoint, c.View.PublicKeySHA256, core.NewSecret(string(data)))
+	return core.NewSecret(string(data)), nil
+}
+func (s *sandboxRouter) client(ctx context.Context, p core.Principal, c sandboxConnection) (*sm.Client, error) {
+	token, err := s.nodeToken(c)
+	if err != nil {
+		return nil, err
+	}
+	if c.Management != nil {
+		return s.managedClient(c, c.View.PublicKeySHA256, token)
+	}
+	return s.newClient(p, c.View.Endpoint, c.View.PublicKeySHA256, token)
 }
 func (s *sandboxRouter) newClient(p core.Principal, endpoint, fingerprint string, token core.Secret) (*sm.Client, error) {
 	guard := platform.NewNetworkGuard(platform.NetworkOptions{AllowPrivate: true, OwnerBinding: func(context.Context, core.Principal, core.ID) (platform.NetworkBinding, error) {
@@ -155,6 +170,10 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 		return nil, refreshSandboxResources(ctx, s.adapters.store, s.resources, p, q.ID)
 	}
 	switch action {
+	case "maintenance_wait":
+		return s.waitForNodeOperation(ctx, p, raw)
+	case "management":
+		return s.manageNode(ctx, p, raw)
 	case "programs":
 		return s.hostPrograms(ctx, p, raw)
 	case "quota_usage":
@@ -190,6 +209,8 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 				v.Info.Capabilities.FullAccess = v.Info.Capabilities.FullAccess && ref.AllowFullAccess
 				v.Endpoint = ""
 				v.PublicKeySHA256 = ""
+				v.Maintenance = ""
+				v.OperationID = ""
 				if storage := ref.Quota.Storage; storage != nil {
 					v.Info.StorageCeilingBytes = storage.CapacityBytes
 				}
@@ -265,7 +286,7 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 			return nil, err
 		}
 		secret := s.cipher.Seal(nonce, nonce, []byte(token.Reveal()), []byte(persistence.Key(catalogOwner, id)))
-		v := sandboxView{ID: id, Name: q.Name, Endpoint: q.Endpoint, PublicKeySHA256: publicKey, State: "available", Version: 1, Info: info}
+		v := sandboxView{ID: id, Method: "https", Name: q.Name, Endpoint: q.Endpoint, PublicKeySHA256: publicKey, State: "available", Version: 1, Info: info}
 		err = s.adapters.store.Write(ctx, func(ctx context.Context, tx persistence.Tx) error {
 			rows, err := persistence.Select[sandboxConnection](ctx, s.adapters.store, "sandbox.connections", persistence.Query{Where: []persistence.Filter{persistence.Eq("OwnerID", p.OwnerID), persistence.Eq("View.Endpoint", q.Endpoint)}})
 			if err != nil {
@@ -286,7 +307,7 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 					v = old.View
 					return nil
 				}
-				if old.View.Version != q.Mutation.ExpectedVersion || old.View.Endpoint != q.Endpoint {
+				if old.Management != nil || old.View.Version != q.Mutation.ExpectedVersion || old.View.Endpoint != q.Endpoint {
 					return core.NewError(core.Conflict, "sandbox changed; endpoint cannot be replaced")
 				}
 				v.Version = old.View.Version + 1
@@ -316,7 +337,7 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 		if err != nil {
 			return nil, err
 		}
-		if c.View.Version != q.Mutation.ExpectedVersion {
+		if c.View.Version != q.Mutation.ExpectedVersion || c.View.Maintenance != "" {
 			return nil, core.NewError(core.Conflict, "sandbox changed")
 		}
 		if err = s.invalidate(ctx, p); err != nil {
@@ -494,7 +515,7 @@ func (s *sandboxRouter) invalidate(ctx context.Context, p core.Principal) error 
 		return err
 	}
 	for _, c := range rows {
-		if c.OwnerID != catalog.Scope || c.View.State == "disconnected" {
+		if c.OwnerID != catalog.Scope || c.View.State == "disconnected" || c.Management != nil && c.View.State != "available" {
 			continue
 		}
 		client, err := s.client(ctx, p, c)

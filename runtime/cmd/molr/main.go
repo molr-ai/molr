@@ -72,6 +72,12 @@ func run(ctx context.Context, args []string, input io.Reader, output, diagnostic
 		return nil
 	}
 	command := args[0]
+	if command == "sandbox-stop" {
+		if len(args) != 1 {
+			return fmt.Errorf("sandbox-stop accepts no arguments")
+		}
+		return stopManagedContainerNode(ctx)
+	}
 	if command == "environment" {
 		return refreshEnvironment(ctx, args[1:], output, diagnostics)
 	}
@@ -79,7 +85,7 @@ func run(ctx context.Context, args []string, input io.Reader, output, diagnostic
 		return runContainer(ctx, args[1:], output, diagnostics)
 	}
 	switch command {
-	case "bootstrap", "access", "doctor", "init", "serve", "recover", "connection-code":
+	case "bootstrap", "access", "doctor", "init", "serve", "recover", "connection-code", "sandbox-stdio":
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
@@ -88,6 +94,7 @@ func run(ctx context.Context, args []string, input io.Reader, output, diagnostic
 	mode := flags.String("mode", "server", "Runtime mode: server or sandbox (serve only)")
 	tokenPath := flags.String("token-file", "", "sandbox service token file; defaults to data_dir/sandbox-token")
 	logPath := flags.String("log-file", "", "write service diagnostics to a rotating private file (serve only)")
+	installed := flags.Bool("installed", false, "read the config from this sandbox installation")
 	configPath := flags.String("config", "configs/server.example.json", "strict server configuration JSON")
 	username := flags.String("username", "owner", "initial owner username")
 	passwordStdin := flags.Bool("password-stdin", false, "read password from standard input")
@@ -113,6 +120,16 @@ func run(ctx context.Context, args []string, input io.Reader, output, diagnostic
 	if *tokenPath != "" && command != "connection-code" && (*mode != "sandbox" || command != "serve") {
 		return core.Invalid("token_file", "token-file requires serve --mode sandbox")
 	}
+	if *installed {
+		if command != "sandbox-stdio" && command != "connection-code" {
+			return fmt.Errorf("installed node required")
+		}
+		path, e := installedSandboxConfig()
+		if e != nil {
+			return e
+		}
+		*configPath = path
+	}
 	file, err := os.Open(*configPath)
 	if err != nil {
 		return fmt.Errorf("open config: %w", err)
@@ -122,6 +139,9 @@ func run(ctx context.Context, args []string, input io.Reader, output, diagnostic
 	_ = file.Close()
 	if err != nil {
 		return err
+	}
+	if command == "sandbox-stdio" {
+		return relaySandbox(ctx, cfg, input, output)
 	}
 	if command == "connection-code" {
 		return exportSandboxConnectionCode(cfg, *tokenPath, output)

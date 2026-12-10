@@ -81,6 +81,15 @@ func (b *Bundle) Close() error {
 		}
 	}
 	if b.remote != nil {
+		if b.remote.managed != nil {
+			b.remote.managed.mu.Lock()
+			b.remote.managed.stop()
+			for _, cached := range b.remote.managed.clients {
+				cached.transport.CloseIdleConnections()
+			}
+			b.remote.managed.mu.Unlock()
+			b.remote.managed.wg.Wait()
+		}
 		b.remote.remoteRuntime.Close()
 	}
 	if b.Database != nil {

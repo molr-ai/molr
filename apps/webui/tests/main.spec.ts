@@ -1149,7 +1149,7 @@ test('resource tabs expose tools and sandbox-scoped resources', async ({ page })
   await openSandboxList(page);
   await openSandboxConnection(page);
   const dialog = page.getByRole('dialog', { name: 'Connect sandbox', exact: true });
-  for (const label of ['Service URL', 'Connection code']) await expect(dialog.getByLabel(label, { exact: true })).toBeVisible();
+  for (const label of ['Host', 'Login user']) await expect(dialog.getByLabel(label, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -2733,6 +2733,8 @@ test('sandbox selection persists and connection changes invalidate a successful 
   await openSandboxList(page);
   await openSandboxConnection(page);
   const dialog = page.getByRole('dialog', { name: 'Connect sandbox', exact: true });
+  await dialog.getByRole('combobox', { name: 'Connection method' }).click();
+  await page.getByRole('option', { name: 'HTTPS address and connection code', exact: true }).click();
   const save = dialog.getByRole('button', { name: 'Connect sandbox', exact: true });
   await expect(save).toBeDisabled();
   await dialog.getByLabel('Name', { exact: true }).fill('Test sandbox');

@@ -28,18 +28,18 @@ import (
 )
 
 type Options struct {
-	Environment                                                                                                                     string
-	AutoInitAdmin                                                                                                                   bool
-	Archive, Output                                                                                                                 string
-	Overwrite, KeepStopped                                                                                                          bool
-	Mode, Preset                                                                                                                    string
-	Component, TaskID, TaskAction                                                                                                   string
-	JSON                                                                                                                            bool
-	LockFD                                                                                                                          int
-	Command, InteractionMode, Name, User, ProgramRoot, Config, Record, Source, Channel, Version, PublicHost, Permissions, InitOwner string
-	NameSet                                                                                                                         bool
-	Port                                                                                                                            int
-	NonInteractive, Interactive, DryRun, Yes, InstallDeps, SkipDependencies, NoStart, NoBrowser, Repair, Purge, AllowDowngrade      bool
+	Environment                                                                                                                                 string
+	AutoInitAdmin                                                                                                                               bool
+	Archive, Output                                                                                                                             string
+	Overwrite, KeepStopped                                                                                                                      bool
+	Mode, Preset                                                                                                                                string
+	Component, TaskID, TaskAction                                                                                                               string
+	JSON                                                                                                                                        bool
+	LockFD                                                                                                                                      int
+	Command, InteractionMode, Name, User, ProgramRoot, Config, Record, Source, Channel, Version, PublicHost, Permissions, InitOwner             string
+	NameSet                                                                                                                                     bool
+	Port                                                                                                                                        int
+	NonInteractive, Interactive, DryRun, Yes, InstallDeps, SkipDependencies, SandboxLoopback, NoStart, NoBrowser, Repair, Purge, AllowDowngrade bool
 }
 type Engine struct {
 	environment                 []string
@@ -130,6 +130,7 @@ func parseOptions(args []string, diagnostics io.Writer) (Options, error) {
 	f.StringVar(&o.InitOwner, "init-owner", "", "initial administrator username; password from stdin")
 	f.BoolVar(&o.AutoInitAdmin, "auto-init-admin", false, "generate owner credentials and save initial-password for unattended installation")
 	f.BoolVar(&o.InstallDeps, "install-deps", false, "authorize system dependency and policy preparation")
+	f.BoolVar(&o.SandboxLoopback, "sandbox-loopback", false, "bind a managed sandbox node to loopback")
 	f.BoolVar(&o.SkipDependencies, "skip-dependencies", false, "prepare host dependencies and policy manually")
 	f.BoolVar(&o.NoStart, "no-start", false, "prepare files without enabling or starting service")
 	f.BoolVar(&o.NoBrowser, "no-browser", false, "print access instructions without opening a browser")
@@ -173,6 +174,9 @@ func parseOptions(args []string, diagnostics io.Writer) (Options, error) {
 	}
 	if o.Mode == "sandbox" && (o.InitOwner != "" || o.AutoInitAdmin || o.Command == "desktop") {
 		return o, fmt.Errorf("standalone sandbox does not initialize Runtime accounts")
+	}
+	if o.SandboxLoopback && o.Mode != "sandbox" {
+		return o, fmt.Errorf("--sandbox-loopback requires --mode sandbox")
 	}
 	if o.Interactive && o.NonInteractive {
 		return o, fmt.Errorf("choose either --interactive or --non-interactive")
@@ -654,6 +658,10 @@ func (e *Engine) plan(pkg *Package, previous *installrecord.Record) (*Plan, erro
 	}
 	if r.Mode == "sandbox" && source == "" {
 		h := cfg["http"].(map[string]any)
+		if o.SandboxLoopback {
+			h["listen"] = strings.Replace(h["listen"].(string), "0.0.0.0:", "127.0.0.1:", 1)
+			h["public_url"] = "http://" + h["listen"].(string)
+		}
 		h["tls_mode"] = "direct"
 		delete(h, "allowed_origins")
 		h["public_url"] = strings.Replace(h["public_url"].(string), "http://", "https://", 1)

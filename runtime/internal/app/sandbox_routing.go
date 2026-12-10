@@ -666,7 +666,7 @@ func (s *sandboxRouter) cancel(ctx context.Context, e core.Execution, id core.ID
 		return err
 	}
 	for _, c := range rows {
-		if c.OwnerID != catalog.Scope || c.View.State == "disconnected" {
+		if c.OwnerID != catalog.Scope || c.View.State == "disconnected" || c.Management != nil && c.View.State != "available" {
 			continue
 		}
 		client, err := s.client(ctx, e.Principal, c)

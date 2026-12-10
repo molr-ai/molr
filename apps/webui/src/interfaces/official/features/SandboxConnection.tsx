@@ -1,6 +1,6 @@
 import { sandboxComputeState } from '../../../sandbox-types';
 import { useErrorToast } from '../../../error-toasts';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Alert, Badge, Button, SecretField, TextField } from '@molr/ui';
 import type { SandboxDiagnostic, SandboxView } from '@molr/sdk';
 import { useCopy } from '../../../state';
@@ -12,7 +12,7 @@ import { EditDialog, useAction } from '../components/common';
 export function connectionError(copy: ReturnType<typeof useSandboxCopy>, reason?: string) {
   return copy.connectionErrors[reason as keyof typeof copy.connectionErrors] ?? copy.connectionErrors.sandbox_unreachable;
 }
-export function SandboxConnection({ sandbox, onClose, onConnected }: { sandbox?: SandboxView; onClose: () => void; onConnected: (id: string) => void }) {
+export function SandboxConnection({ sandbox, leading, onClose, onConnected }: { sandbox?: SandboxView; leading?: ReactNode; onClose: () => void; onConnected: (id: string) => void }) {
   const { t } = useCopy(), copy = useSandboxCopy(), verification = useReauthentication(), test = useAction();
   const [name, setName] = useState(sandbox?.Name ?? ''), [endpoint, setEndpoint] = useState(sandbox?.Endpoint ?? ''), [connectionCode, setConnectionCode] = useState('');
   const [diagnostic, setDiagnostic] = useState<SandboxDiagnostic | null>(null), [key] = useState(mutationKey);
@@ -27,6 +27,7 @@ export function SandboxConnection({ sandbox, onClose, onConnected }: { sandbox?:
     const result = await api.post<SandboxView>('/api/sandboxes/connect', { ID: sandbox?.ID, Name: name.trim(), ...parameters(), Verification: proof, Mutation: { IdempotencyKey: key, ExpectedVersion: sandbox?.Version ?? 0 } });
     onConnected(result.ID);
   }}>
+    {leading}
     {!sandbox && <TextField label={t.name} value={name} onChange={event => setName(event.target.value)} required maxLength={256} />}
     <TextField label={copy.endpoint} description={copy.endpointHelp} error={fieldError('Endpoint')} value={endpoint} onChange={event => update(setEndpoint, event.target.value)} type="url" required placeholder="https://sandbox.example.com:8443" disabled={!!sandbox} />
     <SecretField name={`sandbox-${sandbox?.ID ?? 'new'}-connection-code`} label={copy.connectionCode} description={copy.connectionCodeHelp} error={fieldError('ConnectionCode')} value={connectionCode} onChange={event => update(setConnectionCode, event.target.value)} required maxLength={8192} />

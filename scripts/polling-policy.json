@@ -2,6 +2,13 @@
   "version": 1,
   "files": [
     {
+      "file": "runtime/internal/app/sandbox_lifecycle.go",
+      "reason": "Docker start only acknowledges process creation and has no node TLS readiness event.",
+      "budget": "Only immediately after a requested container start. At most 31 sequential checks, with 500 ms between failed transient checks. Stops on readiness, identity or capability errors, cancellation, or exhaustion. No idle timer.",
+      "tests": ["runtime/internal/app/sandbox_management_test.go"],
+      "sites": [{"scope":"waitContainerReady","api":"time.After","delay":"500 * time.Millisecond","loops":1}]
+    },
+    {
       "file": "scripts/watch-release.mjs",
       "reason": "Explicitly requested external GitHub Actions observation has no CLI completion subscription or known completion deadline; no local webhook receiver is required.",
       "budget": "Only while the foreground command runs: at most two sequential read-only GETs per round, rounds at least 60s apart, 120 rounds / 240 GETs and 2h total; each request <=45s and remaining deadline. Transient failures back off 60/120/240/300s. Completion, cancellation and permanent errors stop all requests and timers. No database or local product-state polling.",
