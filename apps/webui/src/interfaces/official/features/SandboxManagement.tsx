@@ -79,7 +79,7 @@ export function SandboxChooser({
   onConnected: (id: string, managed?: boolean) => void;
 }) {
   const [method, setMethod] = useState<Method>('ssh');
-  const { options } = useNodeOptions();
+  const { options, reload } = useNodeOptions();
   const l = useLabels();
   const modes = [
     { value: 'ssh' as const, label: 'SSH' },
@@ -102,6 +102,8 @@ export function SandboxChooser({
     <ManagedConnect
       key={method}
       method={method}
+      options={options}
+      reload={reload}
       leading={select}
       onClose={onClose}
       onConnected={(id) => onConnected(id, true)}
@@ -111,19 +113,22 @@ export function SandboxChooser({
 
 function ManagedConnect({
   method,
+  options,
+  reload,
   leading,
   onClose,
   onConnected,
 }: {
   method: Method;
+  options: Options | undefined;
+  reload: () => void;
   leading: ReactNode;
   onClose: () => void;
   onConnected: (id: string) => void;
 }) {
   const l = useLabels(),
     auth = useReauthentication(),
-    action = useAction(),
-    { options, reload } = useNodeOptions();
+    action = useAction();
   const [host, setHost] = useState(''),
     [user, setUser] = useState(''),
     [port, setPort] = useState('22'),

@@ -132,6 +132,15 @@ func checkSSHCredentialDelete(ctx context.Context, store persistence.Store, id c
 	}
 	return nil
 }
+func (s *sandboxRouter) nodeOptions(ctx context.Context) (any, error) {
+	profiles, err := persistence.Select[savedSSHProfile](ctx, s.adapters.store, sshProfiles, persistence.Query{})
+	if err != nil {
+		return nil, err
+	}
+	name, _ := os.Hostname()
+	return map[string]any{"Machine": name, "OS": runtime.GOOS, "Profiles": profiles}, nil
+}
+
 func (s *sandboxRouter) manageNode(ctx context.Context, p core.Principal, raw json.RawMessage) (any, error) {
 	m := s.managed
 	if m == nil || p.SessionID == "" || p.TokenID != "" {
@@ -146,12 +155,7 @@ func (s *sandboxRouter) manageNode(ctx context.Context, p core.Principal, raw js
 	}
 	switch q.Action {
 	case "options":
-		profiles, err := persistence.Select[savedSSHProfile](ctx, s.adapters.store, sshProfiles, persistence.Query{})
-		if err != nil {
-			return nil, err
-		}
-		name, _ := os.Hostname()
-		return map[string]any{"Machine": name, "OS": runtime.GOOS, "Profiles": profiles}, nil
+		return s.nodeOptions(ctx)
 	case "ssh-references":
 		return s.sshReferences(ctx, q.ProfileID)
 	case "ssh-preview":
