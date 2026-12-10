@@ -24,7 +24,7 @@ type toolServices struct {
 	profile    *profileTools
 }
 
-func (b *Bundle) buildTools(cfg config.Config, adapters adapters, permissions *policy.Manager, vault *credential.Vault, chat chatServices, planning planningServices, sandbox sandboxServices, wiring *buildWiring) (toolServices, error) {
+func (b *Bundle) buildTools(cfg config.Config, adapters adapters, permissions *policy.Manager, vault *credential.Vault, chat chatServices, planning planningServices, sandbox sandboxServices, wiring *buildWiring, newModelClient modelClientFactory) (toolServices, error) {
 	store := adapters.store
 	access := access{store}
 	sandboxRouter, fileTools, grants := sandbox.router, sandbox.files, sandbox.grants
@@ -39,7 +39,7 @@ func (b *Bundle) buildTools(cfg config.Config, adapters adapters, permissions *p
 		return reconcileOperation(ctx, store, op)
 	}})
 
-	modelClient, err := b.buildModels(cfg, adapters, permissions, vault, conversations, fileTools, operations)
+	modelClient, err := b.buildModels(cfg, adapters, permissions, vault, conversations, fileTools, operations, newModelClient)
 	if err != nil {
 		return toolServices{}, err
 	}
