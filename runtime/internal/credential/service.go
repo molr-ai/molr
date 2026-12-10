@@ -18,6 +18,9 @@ import (
 )
 
 type Options struct {
+	// CheckSandboxSSH verifies the saved node and SSH destination before a management dial.
+	CheckSandboxSSH          func(context.Context, core.ID, core.ID, string) error
+	CheckSSHCredentialDelete func(context.Context, core.ID) error
 	// ResolveProvider renews registered OAuth material and returns a bearer token.
 	// Empty updated material means no write; ordinary credentials pass through.
 	ResolveProvider      func(context.Context, Access, Credential, core.Secret) (updated, bearer core.Secret, err error)
@@ -242,6 +245,11 @@ func (v *Vault) Delete(ctx context.Context, p core.Principal, r DeleteRequest) e
 		if !persistence.Missing(e) {
 			return e
 		}
+		if v.options.CheckSSHCredentialDelete != nil {
+			if e := v.options.CheckSSHCredentialDelete(ctx, r.ID); e != nil {
+				return e
+			}
+		}
 		if e = v.repo.Delete(ctx, p.OwnerID, r.ID, r.Mutation.ExpectedVersion); e != nil {
 			return e
 		}
@@ -287,6 +295,9 @@ func (v *Vault) access(ctx context.Context, a Access, refresh bool) (EncryptedVa
 		if err != nil {
 			return err
 		}
+		if out.Metadata.Provider == "sandbox-ssh" {
+			return core.NewError(core.Forbidden, "SSH credential requires a bound node")
+		}
 		if !refresh && out.Metadata.ExpiresAt != nil && !v.options.Now().Before(*out.Metadata.ExpiresAt) {
 			return core.NewError(core.Forbidden, "credential expired")
 		}
@@ -295,6 +306,13 @@ func (v *Vault) access(ctx context.Context, a Access, refresh bool) (EncryptedVa
 	return out, e
 }
 func (v *Vault) WithOwnerSecret(ctx context.Context, p core.Principal, id core.ID, provider string, use func(core.Secret) error) error {
+	if provider == "sandbox-ssh" {
+		return core.NewError(core.Forbidden, "SSH credential requires a sandbox adapter")
+	}
+	return v.withOwnerSecret(ctx, p, id, provider, use)
+}
+
+func (v *Vault) withOwnerSecret(ctx context.Context, p core.Principal, id core.ID, provider string, use func(core.Secret) error) error {
 	if p.SessionID == "" || p.TokenID != "" || use == nil {
 		return core.NewError(core.Forbidden, "owner session required")
 	}

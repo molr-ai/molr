@@ -28,14 +28,16 @@ type active struct {
 	identity Identity
 }
 type Manager struct {
-	Backend    Backend
-	Store      persistence.Store
-	mu         sync.Mutex
-	active     map[string]*active
-	closed     bool
-	closing    chan struct{}
-	persistErr error
-	wg         sync.WaitGroup
+	Backend     Backend
+	Store       persistence.Store
+	mu          sync.Mutex
+	active      map[string]*active
+	maintenance string
+	idle        chan struct{}
+	closed      bool
+	closing     chan struct{}
+	persistErr  error
+	wg          sync.WaitGroup
 }
 
 func New(ctx context.Context, store persistence.Store, backend Backend) (*Manager, error) {
@@ -102,6 +104,9 @@ func (m *Manager) Submit(ctx context.Context, r Request) (Reply, error) {
 		if !persistence.Missing(err) {
 			return err
 		}
+		if m.maintenance != "" && r.Method != "shell_control" {
+			return core.NewError(core.Unavailable, "sandbox under maintenance")
+		}
 		if len(m.active) >= 16 {
 			return core.NewError(core.RateLimited, "sandbox execution limit")
 		}
@@ -167,6 +172,10 @@ func (m *Manager) Submit(ctx context.Context, r Request) (Reply, error) {
 		m.mu.Lock()
 		m.persistErr = errors.Join(m.persistErr, err)
 		delete(m.active, key)
+		if len(m.active) == 0 && m.idle != nil {
+			close(m.idle)
+			m.idle = nil
+		}
 		m.mu.Unlock()
 	}(out)
 	return out.Reply, nil

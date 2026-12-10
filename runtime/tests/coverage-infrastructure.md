@@ -207,6 +207,7 @@ SQLite 实现接线与恢复安全：真实数据库聚合器持有独立实例�
 | `internal/platform/sandbox` | `Runner.NetworkUsage` | `TestLinuxNetworkQuotaSharedAcrossExecutions` |
 | `internal/platform/sandbox` | `Runner.DialForward` | `internal/app.TestShellForwardRealLocalAndRemote` |
 | `internal/sandboxmanager` | `Client.DialForward` | `internal/app.TestShellForwardRealLocalAndRemote` |
+| `internal/sandboxmanager` | `Client.Maintain` | `TestAuthenticatedMaintenanceWaitsForCompletion` |
 | `internal/sandboxmanager` | `Client.QuotaUsage`, `Client.UpdateQuotas` | `TestQuotaControlsBindExecutionIdentityAndServiceCredential` |
 | `internal/portforward` | `Framed.Read`, `Framed.Write`, `Framed.CloseWrite`, `Stream.Read`, `Stream.Write`, `Stream.Close`, `Stream.CloseWrite` | `TestFramedBidirectionalHalfClose`, `TestFramedRejectsOversizedAndTruncatedData` |
 | `internal/portforward` | `Bridge` | `internal/app.TestShellForwardRealLocalAndRemote` |

@@ -16,6 +16,7 @@ func seedV2(t *testing.T, db *DB) {
 	err := db.Store().Write(t.Context(), func(ctx context.Context, tx persistence.Tx) error {
 		rows := []struct{ bucket, key, raw string }{
 			{"system", "schema", `{"Version":2,"CheckpointVersion":1}`},
+			{"sandbox.connections", "catalog/fixture", `{"OwnerID":"catalog","View":{"ID":"fixture","Version":3,"Endpoint":"https://sandbox.example.test"},"Secret":"cHJvdGVjdGVk"}`},
 			{"business.todos", "owner/todo", `{"ID":"todo","OwnerID":"owner","Version":7,"Completed":true}`},
 			{"business.plan-links", "owner/todo-todo", `{"OwnerID":"owner","Ref":{"Kind":"todo","ID":"todo"},"Paused":true,"Version":3,"Runs":[{"ID":"history"}]}`},
 			{"business.schedules", "owner/disabled", `{"ID":"disabled","OwnerID":"owner","Version":4,"Enabled":false,"NextAt":null}`},
@@ -81,8 +82,13 @@ func TestMigrateV2LifecycleCheckpointAndBackup(t *testing.T) {
 	if err = json.Unmarshal(read("business.todos.receipts", "owner/create")["Result"], &replay); err != nil || replay.State != "paused" || replay.Title != "original" || replay.Version != 1 {
 		t.Fatal("old response shape replayed", replay, err)
 	}
+	node := read("sandbox.connections", "catalog/fixture")
+	var view map[string]json.RawMessage
+	if err = json.Unmarshal(node["View"], &view); err != nil || string(view["Method"]) != `"https"` || string(view["Version"]) != "3" || string(node["Secret"]) != `"cHJvdGVjdGVk"` {
+		t.Fatalf("sandbox migration lost data: %v", err)
+	}
 	schema := read("system", "schema")
-	if string(schema["Version"]) != "4" || schema["CheckpointVersion"] != nil {
+	if string(schema["Version"]) != "5" || schema["CheckpointVersion"] != nil {
 		t.Fatal(schema)
 	}
 	if err = db.Migrate(ctx); err != nil {

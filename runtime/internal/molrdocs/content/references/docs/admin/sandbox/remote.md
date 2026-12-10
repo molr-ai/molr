@@ -8,7 +8,7 @@ Runtime 内置本机 sandbox_manager，无需额外启动本机服务。主 Runt
 
 远程节点同样支持按需 [Full Access 权限](https://molr.ai/zh/docs/admin/sandbox/linux/#按需授予-full-access)：在远端配置 `sandbox.allow_full_access: true`，再为助理授予该节点的 Full Access 计算权限。本机配置不会替远端开放该能力。普通隔离与显式 Full Access 调用可以共存；后者直接使用远端服务的系统身份和环境。
 
-当前 Sandbox 能力协议为版本 9，传输路径为 `/v2/sandbox/`；Runtime 与远程节点版本必须匹配。Linux 网络配置显式声明 TCP/UDP，规则在执行机器生效，见[网络配置](https://molr.ai/zh/docs/admin/sandbox/linux/#网络与高级部署)。
+当前 Sandbox 能力协议为版本 12，传输路径为 `/v2/sandbox/`。Runtime 与远程节点通过认证请求核对协议号。Linux 网络配置显式声明 TCP/UDP，规则在执行机器生效，见[网络配置](https://molr.ai/zh/docs/admin/sandbox/linux/#网络与高级部署)。
 
 ## 使用安装器
 

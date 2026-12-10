@@ -45,7 +45,9 @@ function requiredKeys(value, keys, path) {
   if (missing.length) throw new Error(`Missing manifest fields at ${path}: ${missing.join(', ')}`);
 }
 export function validateManifest(m) {
-  requiredKeys(m, ['schema', 'version', 'channel', 'commit', 'published_at', 'notes_url', 'platforms'], 'manifest');
+  const optional = Object.hasOwn(m, 'sandbox_protocol') ? ['sandbox_protocol'] : [];
+  if (optional.length && (!Number.isSafeInteger(m.sandbox_protocol) || m.sandbox_protocol < 1)) throw new Error('Invalid sandbox protocol');
+  requiredKeys(m, ['schema', 'version', 'channel', 'commit', 'published_at', 'notes_url', 'platforms', ...optional], 'manifest');
   const channel = releaseChannel(m.version);
   if (m.schema !== 1 || m.channel !== channel || !/^[0-9a-f]{40}$/.test(m.commit) || !Number.isFinite(Date.parse(m.published_at)) || !Array.isArray(m.platforms) || !m.platforms.length) throw new Error('Invalid release manifest');
   httpsURL(m.notes_url);

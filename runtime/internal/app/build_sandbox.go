@@ -58,6 +58,7 @@ func (b *Bundle) buildSandbox(cfg config.Config, key []byte, adapters adapters, 
 	}
 	resourceRouter = sandboxRouter
 	sandboxRouter.verify = identity.CheckVerification
+	sandboxRouter.managed = newSandboxManagement(cfg, identity, vault)
 	fileTools := newResourceFileTools(resourceFileOptions{adapters: adapters, router: sandboxRouter})
 	sandboxRouter.files = fileTools
 	b.remote = sandboxRouter

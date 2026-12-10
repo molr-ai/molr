@@ -8,7 +8,7 @@ This page is intended for deployers. After the service starts, administrators [c
 
 Remote nodes also support on-demand [Full Access permissions](linux.md#granting-full-access-on-demand): configure `sandbox.allow_full_access: true` on the remote side, then grant the assistant Full Access compute permissions for that node. Local configuration does not enable this capability on the remote side. Standard isolation and explicit Full Access calls can coexist; the latter directly uses the remote service's system identity and environment.
 
-The current Sandbox capability protocol is version 9, with the transport path `/v2/sandbox/`; the Runtime and remote node versions must match. Linux network configuration explicitly declares TCP/UDP, and rules take effect on the execution machine. See [Network Configuration](linux.md#network-and-advanced-deployment).
+The current sandbox capability protocol is version 12 and uses the transport path `/v2/sandbox/`. The Runtime verifies the protocol number in the authenticated node response. Linux network configuration explicitly declares TCP/UDP, and rules take effect on the execution machine. See [Network Configuration](linux.md#network-and-advanced-deployment).
 
 ## Install with setup
 

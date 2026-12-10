@@ -16,13 +16,15 @@ import type { Assistant, Grant, Resource } from '@molr/sdk';
 import type { SandboxInfo, SandboxKind, SandboxResourceDetail, SandboxView } from '@molr/sdk';
 export type { SandboxView } from '@molr/sdk';
 import { api, APIError, onMutation } from '@molr/sdk';
-import { useCopy, useQuery } from '../../../state';
+import { useCopy, useQuery, useSession } from '../../../state';
 import { sandboxResourceName, useSandboxCopy } from '../../../sandbox-copy';
 import { useSandboxPreference } from '../../../sandbox-navigation';
 import { useNavigation } from '../../../navigation';
 import { sandboxReason } from '../../../sandbox';
 import { SettingsHelp } from '../components/SettingsHelp';
 import { ActionCancelled, Confirm, EditDialog, Empty, Loading, useAction } from '../components/common';
+import { SandboxChooser } from './SandboxManagement';
+import { SandboxMaintenance } from './SandboxMaintenance';
 import { SandboxConnection, connectionError } from './SandboxConnection';
 import { SandboxAccess, activeResourceGrants } from './SandboxAccess';
 
@@ -30,12 +32,15 @@ const kinds = sandboxPermissions;
 const icons = { storage: HardDrive, compute: Cpu, network: Globe, full_access: ShieldCheck };
 const isConnected = (sandbox: SandboxView) => sandbox.State === 'available';
 function statusLabel(sandbox: SandboxView, copy: ReturnType<typeof useSandboxCopy>) {
+  if(Object.hasOwn(copy.managementStates,sandbox.State))return copy.managementStates[sandbox.State as keyof typeof copy.managementStates];
   if (sandbox.State === 'disconnected') return copy.disconnected;
   if (sandbox.Local && !sandbox.Info.Enabled) return copy.disabled;
   return isConnected(sandbox) ? sandbox.Local ? copy.ready : copy.connected : copy.offline;
 }
 export function Sandboxes({ resources, resourceID = '', connecting, onConnectingChange }: { resources: Resource[]; resourceID?: string; connecting: boolean; onConnectingChange: (open: boolean) => void }) {
   const { t, locale } = useCopy(), copy = useSandboxCopy(), query = useQuery<SandboxView[]>('/api/sandboxes'), check = useAction();
+  const administrator=!!useSession().principal?.User?.Administrator;
+  const [maintenance, setMaintenance] = useState<string>();
   const mobile = useBreakpoint('mobile'), compact = useBreakpoint('compact'), { sandboxID, navigateSandbox } = useNavigation();
   const listTrigger = useRef<HTMLButtonElement | null>(null);
   const [preferred, setPreferred] = useSandboxPreference<string>('sandbox', 'local', value => /^[A-Za-z0-9_-]{1,128}$/.test(value));
@@ -76,7 +81,8 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
   useErrorToast(query.error || details.error || grants.error || assistants.error || check.error, refresh);
   const menu: MenuItem[] = sandbox && !sandbox.Local ? [
     { id: 'rename', label: copy.rename, icon: <Pencil size={15} />, onSelect: () => setRenamingSandbox(sandbox) },
-    { id: 'credentials', label: copy.credentials, icon: <ShieldCheck size={15} />, onSelect: () => setEditing(sandbox) },
+    ...(administrator?[{ id: 'maintenance', label: locale==='zh'?'服务端维护':'Server maintenance', icon: <RefreshCw size={15} />, onSelect: () => setMaintenance(sandbox.ID) }]:[]),
+    ...(!sandbox.Method || sandbox.Method==='https' ? [{ id: 'credentials', label: copy.credentials, icon: <ShieldCheck size={15} />, onSelect: () => setEditing(sandbox) }] : []),
     ...(sandbox.State !== 'disconnected' ? [{ id: 'disconnect', label: copy.disconnect, icon: <Unplug size={15} />, danger: true, separatorBefore: true, onSelect: () => setDisconnecting(sandbox) }] : []),
   ] : [];
   const disconnectResource = useMutation([removing]);
@@ -114,7 +120,7 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
           <span data-ready={computeReady}><Cpu size={14} />{copy.computeStates[computeState]}</span>
           {enabled && sandbox.Info.Capabilities.FullAccess && <span><ShieldCheck size={14} />{copy.fullAccessAvailable}</span>}
         </div>{sandbox.CheckedAt && <p className="sandbox-checked">{copy.checkedAt} · {new Date(sandbox.CheckedAt).toLocaleTimeString(locale)} · {sandbox.Info.Capabilities.OS || 'Linux'}</p>}</div></div>
-        {!connected || !sandbox.Info.Enabled ? <Alert tone="warning" title={sandbox.State === 'disconnected' ? copy.disconnected : sandbox.State === 'disabled' ? copy.disabled : !connected ? copy.offline : copy.disabled}>{sandbox.State === 'disconnected' ? copy.reconnectHelp : sandbox.State === 'disabled' ? copy.disabledHelp : !connected ? connectionError(copy, sandbox.ConnectionReason) : copy.disabledHelp}{sandbox.State === 'offline' && <p>{copy.snapshot}</p>}</Alert> : null}
+        {Object.hasOwn(copy.managementStates,sandbox.State) ? <Alert tone="neutral" title={statusLabel(sandbox,copy)}/> : !connected || !sandbox.Info.Enabled ? <Alert tone="warning" title={sandbox.State === 'disconnected' ? copy.disconnected : sandbox.State === 'disabled' ? copy.disabled : !connected ? copy.offline : copy.disabled}>{sandbox.State === 'disconnected' ? copy.reconnectHelp : sandbox.State === 'disabled' ? copy.disabledHelp : !connected ? connectionError(copy, sandbox.ConnectionReason) : copy.disabledHelp}{sandbox.State === 'offline' && <p>{copy.snapshot}</p>}</Alert> : null}
         <Tabs label={copy.title} value={kind} onValueChange={setKind} items={kinds.map(value => { const Icon = icons[value]; return { value, label: value === 'full_access' ? fullAccessLabel(locale === 'zh') : copy[value], icon: <Icon size={15} />, content: value === kind && (kind === 'full_access' ? <FullAccessSection sandbox={sandbox} resources={resources} grants={liveGrants} ready={grantDataReady} onAccess={setAccess} /> : <div className="sandbox-section">
           {kind === 'compute' && <ComputeSummary sandbox={sandbox} />}
           {kind === 'storage' && <StorageSummary sandbox={sandbox} resources={workspace ? [workspace, ...rows] : rows} details={details.data} loading={details.loading && !details.data} />}
@@ -134,7 +140,9 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
     </Drawer>}</ModalPresence>
     <ModalPresence>{reconnecting && <Confirm title={copy.reconnectResource} description={copy.reconnectResourceHelp} onClose={() => setReconnecting(null)} onConfirm={() => reconnectResource('/api/resources/reconnect', { ID: reconnecting.ID }, reconnecting.Version)} />}</ModalPresence>
     <ModalPresence>{deleting && <Confirm danger title={copy.deleteResource} description={copy.deleteResourceHelp} onClose={() => setDeleting(null)} onConfirm={() => deleteResource('/api/resources/delete', { ID: deleting.ID }, deleting.Version)} />}</ModalPresence>
-    <ModalPresence>{connecting && <SandboxConnection onClose={() => onConnectingChange(false)} onConnected={setSelected} />}</ModalPresence>
+    <ModalPresence>{connecting && !administrator && <SandboxConnection onClose={()=>onConnectingChange(false)} onConnected={setSelected}/>}</ModalPresence>
+    <ModalPresence>{connecting && administrator && <SandboxChooser onClose={() => onConnectingChange(false)} onConnected={(id,managed)=>{setSelected(id);query.reload();if(managed)setMaintenance(id)}} />}</ModalPresence>
+    <ModalPresence>{maintenance && <SandboxMaintenance id={maintenance} onClose={()=>setMaintenance(undefined)} onChanged={()=>{query.reload();details.reload()}}/>}</ModalPresence>
     <ModalPresence>{editing && <SandboxConnection sandbox={editing} onClose={() => setEditing(null)} onConnected={setSelected} />}</ModalPresence>
     <ModalPresence>{adding && sandbox && kind !== 'full_access' && <AddSandboxResource sandbox={sandbox} kind={kind} onClose={() => setAdding(false)} onConnected={resource => { setAdding(false); setAccess(resource); }} />}</ModalPresence>
     <ModalPresence>{renamingSandbox && <RenameSandbox sandbox={renamingSandbox} onClose={() => setRenamingSandbox(null)} />}</ModalPresence>

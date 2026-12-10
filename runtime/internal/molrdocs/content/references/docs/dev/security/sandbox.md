@@ -275,3 +275,9 @@ bash scripts/test-sandbox-linux.sh -count=1 -v
 本机与远程节点复用同一发现模块。远程经已认证的 `/v2/sandbox/programs` 接口查询；部署必须允许 Full Access。公开 API 限账号所有者，并检查用户组对目标节点的 Full Access 委派；模型不能读取完整安装目录。`permission_list` 只为已授权程序附加名称和调用指引，名称根据路径识别，不保证发行者真实性。选择器生成既有 `FullAccessScope`，不改变执行入口、参数匹配、一次性消费或撤权机制。Windows 仅 `.exe` 可选，不解析复杂启动器；无 Agent 专属会话适配。
 
 行为覆盖：`hostprograms.TestCatalogDiscoveryNeverExecutesAndKeepsInstallations`、`TestCatalogCacheIdleRefreshAndCancellation`，远程认证 `sandboxmanager.TestProgramsClientAuthenticatedRemoteDiscovery`，授权执行 `app.TestHostProgramsDiscoverAuthorizeExecuteAndRevoke`；界面选择和空闲请求预算见 `full-access-scope.spec.ts`。
+
+## 受管节点维护
+
+受管节点继续在回环端点上使用固定 TLS 公钥和服务令牌，`molr sandbox-stdio` 只向当前配置的沙盒监听端口转接字节。Runtime 通过 SSH、指定的本机 Docker 引擎或 Windows 账号的 WSL 发行版启动转接，安装包按受信发行源提供的摘要校验。受管节点的 SSH 主机身份独立于沙盒 TLS 身份。
+
+SSH 管理凭证保存在加密凭证库，专用适配器校验持久化的节点、凭证、账号、地址和主机指纹绑定。模型工具和通用 HTTP 凭证适配器无权取用。对加密密钥仅在内存解锁时，后续建立 SSH 会话仍检查提供口令的管理员会话有效性。管理操作在实例上互斥，维护记录提交后唤醒观察者。节点排空时阻止创建新的写入和计算操作，已有操作仍可查询、续租和取消。更新恢复使用与旧程序匹配的节点私有数据，外部资源目录独立保留。

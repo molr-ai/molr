@@ -12,7 +12,12 @@ import (
 func buildCredentials(adapters adapters, identity *auth.Manager, key []byte, wiring *buildWiring) (*credential.Vault, *chatgptProvider, error) {
 	store := adapters.store
 	chatgptClient := chatgpt.New()
-	vault, err := credential.NewService(store, credential.Options{ResolveProvider: func(ctx context.Context, a credential.Access, meta credential.Credential, secret core.Secret) (core.Secret, core.Secret, error) {
+	vault, err := credential.NewService(store, credential.Options{CheckSandboxSSH: func(ctx context.Context, node, id core.ID, binding string) error {
+		if wiring.router == nil {
+			return denied()
+		}
+		return wiring.router.checkSSHBinding(ctx, node, id, binding)
+	}, CheckSSHCredentialDelete: func(ctx context.Context, id core.ID) error { return checkSSHCredentialDelete(ctx, store, id) }, ResolveProvider: func(ctx context.Context, a credential.Access, meta credential.Credential, secret core.Secret) (core.Secret, core.Secret, error) {
 		if meta.Provider != "chatgpt" {
 			return core.Secret{}, secret, nil
 		}

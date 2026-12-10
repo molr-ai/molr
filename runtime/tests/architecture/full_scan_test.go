@@ -19,6 +19,7 @@ func TestFullBucketScansHaveExplicitWholeScopePurpose(t *testing.T) {
 		"auth/administration.go:Groups":              "administrator explicitly requests the complete group catalog",
 		"debugtrace/retention.go:SetRetention":       "installation-wide settings invalidate every registered workbench",
 		"sandboxruntime/waits.go:Tick":               "collection contains only pending waits; all require probing",
+		"app/sandbox_management.go:nodeOptions":      "administrator opens the connection or credential dialog to select from all saved SSH profile metadata",
 		"app/data.go:collectFiles":                   "collection contains only pending file deletions; every entry requires an attempt",
 		"persistence/store.go:Scan":                  "the storage primitive itself",
 	}

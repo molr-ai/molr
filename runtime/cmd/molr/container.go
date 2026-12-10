@@ -131,6 +131,16 @@ func prepareContainer(root, mode, publicURL, preset string) (string, error) {
 		}
 		if mode == "sandbox" {
 			address, tlsMode, dataDir = "https://127.0.0.1:8443", "direct", filepath.Join(root, "private")
+			if os.Getenv("MOLR_SANDBOX_LOOPBACK") == "1" && publicURL == "" {
+				listener, err := net.Listen("tcp4", "127.0.0.1:0")
+				if err != nil {
+					return "", err
+				}
+				address = "https://" + listener.Addr().String()
+				if err = listener.Close(); err != nil {
+					return "", err
+				}
+			}
 		}
 		document = map[string]any{"data_dir": dataDir, "http": map[string]any{"public_url": address, "tls_mode": tlsMode}, "sandbox": sandbox}
 		if mode == "sandbox" {
@@ -172,6 +182,9 @@ func prepareContainer(root, mode, publicURL, preset string) (string, error) {
 			}
 		}
 		h["public_url"], h["listen"] = publicURL, net.JoinHostPort("0.0.0.0", port)
+		if mode == "sandbox" && os.Getenv("MOLR_SANDBOX_LOOPBACK") == "1" {
+			h["listen"] = net.JoinHostPort("127.0.0.1", port)
+		}
 		if mode == "server" {
 			origins := []any{publicURL}
 			if old, ok := h["allowed_origins"].([]any); ok {

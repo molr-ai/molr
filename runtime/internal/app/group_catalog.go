@@ -59,7 +59,7 @@ func groupCatalog(ctx context.Context, p core.Principal, a adapters, s *sandboxR
 		return nil, err
 	}
 	for _, c := range connections {
-		if c.OwnerID == catalog.Scope && c.View.State != "disconnected" {
+		if c.OwnerID == catalog.Scope && c.View.State != "disconnected" && (c.Management == nil || c.View.State == "available") {
 			limit := c.View.Info.AuthorizationCeilings
 			out = append(out, accountview.CatalogItem{Kind: "sandbox", ID: c.View.ID, Name: c.View.Name, GPUs: c.View.Info.GPUs, GPUAccessMode: c.View.Info.Capabilities.GPUAccessMode, Limits: &limit, FullAccessAvailable: c.View.Info.Capabilities.FullAccess, WorkspaceQuotaSupported: c.View.Info.WorkspaceProjectQuotas})
 		}

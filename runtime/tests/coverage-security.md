@@ -177,6 +177,7 @@
 新增集成测试已验证真实 HTTP/TLS/SSE、可信代理头选择、Cookie 属性、秘密 DTO 及登录到令牌创建完整链路。真实浏览器同源行为和部署端代理配置仍需部署验收；DNS/重定向连接约束由 platform 与 app 的网络适配测试覆盖，不能以本组接口调用清单替代这些检查。
 
 | internal/credential | Broker.WithOwnerSecret, Vault.WithOwnerSecret | TestOwnerConnectionSecretRequiresOwnerSessionAndProvider |
+| internal/credential | Vault.WithSandboxSSH, Vault.TestSandboxSSH | internal/app.TestSandboxSSHImportAndBoundUse |
 
 | internal/auth | Service.SetReauthentication, Manager.SetReauthentication | TestReauthenticationDefaultsOffAndProtectsPolicyChanges |
 
