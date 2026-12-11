@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"molr.ai/runtime/internal/agent/model"
 	"molr.ai/runtime/internal/api"
 	"molr.ai/runtime/internal/audit"
 	"molr.ai/runtime/internal/auth"
@@ -101,14 +102,18 @@ func (b *Bundle) Close() error {
 }
 
 type BuildOptions struct {
-	RequestLogger *slog.Logger
+	RequestLogger  *slog.Logger
+	newModelClient modelClientFactory
 }
 
 // Build orders construction and owns cleanup until the complete bundle is returned.
 func Build(ctx context.Context, cfg config.Config, options ...BuildOptions) (bundle *Bundle, err error) {
-	var requestLogger *slog.Logger
+	var opts BuildOptions
 	if len(options) > 0 {
-		requestLogger = options[0].RequestLogger
+		opts = options[0]
+	}
+	if opts.newModelClient == nil {
+		opts.newModelClient = model.NewClient
 	}
 	maintenance := newMaintenance(cfg.ConfigPath, cfg.Browser.AgentDirectory != "" || cfg.Browser.ChromiumDirectory != "")
 	cfg.Sandbox.ProtectedRoots = maintenance.ProtectedRoots()
@@ -173,7 +178,7 @@ func Build(ctx context.Context, cfg config.Config, options ...BuildOptions) (bun
 	planning := buildPlanning(cfg, adapters, chats.chat)
 	buildExtensions(adapters, permissions, identity, vault, planning.plans, wiring)
 	sandbox.grants = mcpGrants{Service: sandbox.grants, mcp: wiring.mcp}
-	toolset, err := b.buildTools(cfg, adapters, permissions, vault, chats, planning, sandbox, wiring)
+	toolset, err := b.buildTools(cfg, adapters, permissions, vault, chats, planning, sandbox, wiring, opts.newModelClient)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +203,7 @@ func Build(ctx context.Context, cfg config.Config, options ...BuildOptions) (bun
 		Jobs: worker, Operations: toolset.operations, Search: planning.searching, Index: planning.indexer, Files: chats.files,
 		Realtime: realtime.NewFeed(realtime.NewStore(store), realtime.Options{Authorizer: permissions, WatchAuthorization: func(p core.Principal) (realtime.AuthorizationWatch, error) { return identity.WatchPrincipal(p) }}),
 	}
-	updateService, err := b.buildHTTP(cfg, adapters, identity, permissions, oauth, maintenance, toolset, wiring, requestLogger)
+	updateService, err := b.buildHTTP(cfg, adapters, identity, permissions, oauth, maintenance, toolset, wiring, opts.RequestLogger)
 	if err != nil {
 		return nil, err
 	}

@@ -8,11 +8,14 @@ import (
 	"molr.ai/runtime/internal/core"
 	"molr.ai/runtime/internal/credential"
 	"molr.ai/runtime/internal/im/conversation"
+	"molr.ai/runtime/internal/persistence"
 	"molr.ai/runtime/internal/policy"
 	"path/filepath"
 )
 
-func (b *Bundle) buildModels(cfg config.Config, adapters adapters, permissions *policy.Manager, vault *credential.Vault, chat conversation.Service, fileTools *resourceFileTools, operations operation.Service) (model.Client, error) {
+type modelClientFactory func(persistence.Store, model.Options) model.Client
+
+func (b *Bundle) buildModels(cfg config.Config, adapters adapters, permissions *policy.Manager, vault *credential.Vault, chat conversation.Service, fileTools *resourceFileTools, operations operation.Service, newModelClient modelClientFactory) (model.Client, error) {
 	store := adapters.store
 	access := access{store}
 	var observeModel func(context.Context, string, core.ID, any)
@@ -38,7 +41,7 @@ func (b *Bundle) buildModels(cfg config.Config, adapters adapters, permissions *
 		}
 		responseLog = logger.Record
 	}
-	modelClient := model.NewClient(store, model.Options{ResponseLog: responseLog, Dispatched: func(ctx context.Context, request model.Request) error {
+	modelClient := newModelClient(store, model.Options{ResponseLog: responseLog, Dispatched: func(ctx context.Context, request model.Request) error {
 		var ids []core.ID
 		for _, input := range request.Inputs {
 			ids = append(ids, input.ReadMessageIDs...)
