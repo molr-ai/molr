@@ -9,6 +9,8 @@ Sandbox list checks run with at most four concurrent workers, including local sa
 
 ## Deployment presets and directory connections
 
+When an HTTPS connection is first saved or a managed installation first verifies the node identity, the Runtime registers compute and network resources in the same transaction as the connection, using the node’s `Info.Enabled` and `Info.Networks`. It creates remote bindings without adding workspaces, directories, or assistant grants. Maintenance and reconnection preserve resource choices. Existing connections are not backfilled.
+
 `config.SandboxPreset` expands settings only during installation or explicit maintenance; no mode is persisted. Built-in and remote sandboxes share `restrict_directories`, `enabled`, network rules and GPU settings. Zero Linux authorization ceilings mean no additional deployment ceiling; advertised capacities retain backend bounds. `gpu.all_devices: true` discovers all supported devices; assistants and groups still require explicit device grants.
 
 Management accepts `SourceID` and an optional relative subdirectory `Path`. Without a source, `Path` is an absolute path or `~/` on the target machine. Resolution checks current deployment roots, file identity, symlinks and protected paths. Authenticated `/v2/sandbox/directory` resolves remote directories. References carry a source and path and are revalidated for every file operation or mount; they are not grants. Read-only roots include descendants, and writable mounts containing read-only subtrees are rejected.

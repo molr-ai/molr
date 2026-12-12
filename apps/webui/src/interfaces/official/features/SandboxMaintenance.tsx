@@ -3,7 +3,7 @@ import { Alert, Button, Checkbox, Dialog, SecretField, Select, TextField } from 
 import { api, mutationKey } from '@molr/sdk';
 import type { SandboxView } from '@molr/sdk';
 import { useErrorToast } from '../../../error-toasts';
-import { useCopy } from '../../../state';
+import { useCopy, useData } from '../../../state';
 import { useReauthentication } from '../components/ReauthenticationDialog';
 import { useAction } from '../components/common';
 
@@ -52,6 +52,7 @@ export function SandboxMaintenance({
   const { locale } = useCopy(),
     zh = locale === 'zh',
     l = (a: string, b: string) => (zh ? a : b);
+  const { invalidateTopics } = useData();
   const auth = useReauthentication(),
     a = useAction();
   const [info, setInfo] = useState<Inspect>(),
@@ -91,6 +92,9 @@ export function SandboxMaintenance({
       });
     return () => c.abort();
   }, [info?.Target?.Method]);
+  useEffect(() => {
+    if (op?.State === 'done' && (op.Action === 'install' || op.Action === 'reinstall')) invalidateTopics(['resources']);
+  }, [op?.ID, op?.State, op?.Action, invalidateTopics]);
   useEffect(() => {
     if (!op || op.State !== 'running') return;
     const c = new AbortController();

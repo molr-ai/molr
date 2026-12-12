@@ -92,6 +92,19 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
   const disconnectResource = useMutation([removing]);
   const disconnectSandbox = useMutation([disconnecting]);
   const reconnectResource = useMutation([reconnecting]), deleteResource = useMutation([deleting]);
+  const renderEmptyResources = (node: SandboxView) => {
+    const empty = (title: string, description: string) => <div className="sandbox-empty"><Empty title={title} description={description} /></div>;
+    if (node.State !== 'disconnected') {
+      if (kind === 'compute' && !computeReady) return null; // ComputeSummary explains the unavailable capability.
+      if (node.State === 'disabled' || (connected && !node.Info.Enabled)) return empty(copy.disabled, copy.disabledHelp);
+      if (!connected) return empty(copy.offline, copy.offlineHelp);
+      if (!sources.length && kind === 'storage') return empty(copy.directoriesNeeded, copy.directoriesHelp);
+      if (!sources.length && kind === 'network') return empty(copy.networksNeeded, copy.networksHelp);
+    }
+    if (kind === 'storage') return empty(copy.noDirectories, copy.noDirectoriesHelp);
+    if (kind === 'network') return empty(copy.noNetworks, copy.noNetworksHelp);
+    return empty(copy.noCompute, copy.noComputeHelp);
+  };
   const renderResource = (resource: Resource) => {
     if (!sandbox) return null;
     const detail = details.data?.find(item => item.ID === resource.ID), count = new Set(liveGrants.filter(grant => grant.ResourceID === resource.ID && !grant.Scope.FullAccess).map(grant => grant.AssistantID)).size;
@@ -134,7 +147,7 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
             <span className="sandbox-row-actions"><Badge dot={false}>{enabled && sandbox.Info.Storage ? copy.available : copy.unavailableShort}</Badge>{workspace && sandbox.Info.WorkspaceProjectQuotas && <Button size="sm" variant="ghost" disabled={!grantDataReady} onClick={() => setAccess(workspace)}>{copy.workspaceCapacity}</Button>}</span>
           </div>}
           <div className="sandbox-section-heading"><h3>{kind === 'storage' ? copy.directories : kind === 'network' ? copy.networkPolicy : copy.compute}</h3><div className="sandbox-row-actions">{disconnectedRows.length > 0 && <Button size="sm" variant="ghost" onClick={() => { details.reload(); setShowDisconnected(true); }}>{copy.disconnectedResources} · {disconnectedRows.length}</Button>}<SettingsHelp label={copy.sourceLabel} content={copy.limitsHelp} />{(canAdd || kind === 'storage') && <Button size="sm" variant="secondary" disabled={!canAdd} onClick={() => setAdding(true)}><Plus size={14} />{addLabel}</Button>}</div></div>
-          {!rows.length ? kind === 'compute' && !computeReady ? null : <div className="sandbox-empty"><Empty title={sandbox.State === 'disabled' ? copy.disabled : sandbox.State === 'disconnected' ? copy.disconnected : !connected ? copy.offline : !sandbox.Info.Enabled ? copy.disabled : !sources.length ? kind === 'storage' ? copy.directoriesNeeded : copy.networksNeeded : kind === 'storage' ? copy.noDirectories : kind === 'network' ? copy.noNetworks : copy.noCompute} description={sandbox.State === 'disabled' ? copy.disabledHelp : !connected ? sandbox.State === 'disconnected' ? copy.reconnectHelp : copy.offlineHelp : !sandbox.Info.Enabled ? copy.disabledHelp : !sources.length ? kind === 'storage' ? copy.directoriesHelp : copy.networksHelp : kind === 'storage' ? copy.noDirectoriesHelp : kind === 'network' ? copy.noNetworksHelp : copy.noComputeHelp} /></div> : <div className="sandbox-resources">{rows.map(renderResource)}</div>}
+          {rows.length ? <div className="sandbox-resources">{rows.map(renderResource)}</div> : renderEmptyResources(sandbox)}
         </div>) }; })} />
       </div>}
     </div>
@@ -227,6 +240,7 @@ function StorageSummary({ sandbox, resources, details, loading }: { sandbox: San
 }
 function ComputeSummary({ sandbox }: { sandbox: SandboxView }) {
   const { t, locale } = useCopy(), copy = useSandboxCopy(), caps = sandbox.Info.Capabilities, state = sandboxComputeState(sandbox.Info, sandbox.State), ready = state === 'ready';
+  if (state === 'disconnected') return null;
   const host = sandbox.Info.HostCapacity, ceilings = sandbox.Info.AuthorizationCeilings;
   const cpu = capacityLimit(host?.CPUPercent, ceilings?.CPUPercent), memory = capacityLimit(host?.MemoryBytes, ceilings?.MemoryBytes), processes = capacityLimit(host?.Processes, ceilings?.Processes);
   const unknown = locale === 'zh' ? '未知' : 'Unknown';
@@ -239,7 +253,7 @@ function ComputeSummary({ sandbox }: { sandbox: SandboxView }) {
   ];
   if (!ready) return <div className="sandbox-compute-summary">
     <h3>{copy.computeStates[state]}</h3>
-    <p className="muted">{state === 'disabled' ? copy.computeDisabledHelp : state === 'offline' ? copy.offlineHelp : state === 'disconnected' ? copy.reconnectHelp : copy.computeUnavailableHelp}</p>
+    <p className="muted">{state === 'disabled' ? copy.computeDisabledHelp : state === 'offline' ? copy.offlineHelp : copy.computeUnavailableHelp}</p>
     {state === 'unavailable' && <><p className="sandbox-isolation"><ShieldCheck size={16} /><span>{caps.Reason === 'available' ? copy.computeStates.unavailable : sandboxReason(t, caps.Reason)}</span></p>{caps.FullAccess && <p className="muted">{copy.computeFullAccessHelp}</p>}</>}
   </div>;
   return <div className="sandbox-compute-summary"><div className="sandbox-section-heading"><h3>{locale === 'zh' ? '可申请的计算能力上限' : 'Requestable compute capacity'}</h3><span className="muted">{locale === 'zh' ? '由沙盒限制或机器容量决定' : 'Bounded by sandbox limits or machine capacity'}</span></div><dl className="sandbox-limits">{rows.map(([label, value]) => <div key={label} className={label === 'GPU' || label === copy.timeout ? 'sandbox-limit-description' : undefined}><dt>{label}</dt><dd>{value}</dd>{label === copy.cpu && <UsageSnapshot label={locale === 'zh' ? '机器占用' : 'Machine usage'} value={host?.CPUUsagePercent} />}{label === copy.memory && <UsageSnapshot label={locale === 'zh' ? '机器占用' : 'Machine usage'} value={host?.MemoryUsedBytes != null && host.MemoryBytes > 0 ? host.MemoryUsedBytes / host.MemoryBytes * 100 : undefined} detail={host?.MemoryUsedBytes != null ? `${capacityBytes(host.MemoryUsedBytes, locale)} / ${capacityBytes(host.MemoryBytes, locale)}` : undefined} />}</div>)}</dl><div className="sandbox-isolation"><ShieldCheck size={16} /><span>{ready ? usesNetworkToggle(caps.NetworkBackend) ? (caps.NetworkBackend === 'appcontainer-toggle' ? copy.windowsIsolationReady : copy.nativeIsolationReady) : copy.isolationReady : sandboxReason(t, caps.Reason)}</span><SettingsHelp label={copy.isolation} content={usesNetworkToggle(caps.NetworkBackend) ? (caps.NetworkBackend === 'appcontainer-toggle' ? copy.windowsIsolationHelp : copy.nativeIsolationHelp) : copy.isolationHelp} /></div></div>;

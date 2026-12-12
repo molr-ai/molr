@@ -494,13 +494,31 @@ func (s *sandboxRouter) runNodeJob(ctx context.Context, op nodeOperation) {
 	op.Sequence++
 	c.View.Maintenance = ""
 	// Commit terminal state even after an operator cancels or the Runtime shuts down.
-	_ = s.adapters.store.Write(context.WithoutCancel(ctx), func(ctx context.Context, tx persistence.Tx) error {
+	ctx = context.WithoutCancel(ctx)
+	if err := s.commitNodeJob(ctx, c, op); err != nil && op.State == "done" {
+		// Keep the last checkpoint so a failed registration can be retried.
+		op.State, op.Error = "failed", "Could not save sandbox and resources"
+		_ = s.commitNodeJob(ctx, c, op)
+	}
+}
+func (s *sandboxRouter) commitNodeJob(ctx context.Context, c sandboxConnection, op nodeOperation) error {
+	return s.adapters.store.Write(ctx, func(ctx context.Context, tx persistence.Tx) error {
 		current, err := loadNode(ctx, s.adapters.store, c.View.ID)
 		if err != nil {
 			return err
 		}
 		if current.View.OperationID != op.ID {
 			return persistence.Conflict("maintenance superseded")
+		}
+		if current.View.PublicKeySHA256 == "" && c.View.PublicKeySHA256 != "" {
+			if op.State == "done" {
+				if err := s.registerRemoteDefaults(ctx, c.View); err != nil {
+					return err
+				}
+			} else {
+				c = current
+				c.View.State, c.View.Maintenance = "repair", ""
+			}
 		}
 		c.View.Version = current.View.Version + 1
 		c.View.Name = current.View.Name
