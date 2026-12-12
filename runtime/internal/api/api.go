@@ -98,6 +98,52 @@ type RateLimiter interface {
 	Allow(context.Context, RateKey) (Allowance, error)
 }
 
+// This allowlist is also the source of public, actionable fallback messages.
+var publicReasons = map[core.Reason]string{
+	core.NetworkPrivateAddressDenied:   "Runtime does not allow this private or loopback IP. Add the target IP to network.allowed_private_ips and restart Runtime.",
+	core.NetworkHTTPNotAllowed:         "HTTP is not allowed for this address. Use HTTPS for public services. For private services, ask the deployment administrator to add the target IP to network.allowed_private_ips and restart Runtime.",
+	core.NetworkDestinationProhibited:  "Runtime blocks this destination. Use a regular service address, not a cloud metadata, link-local, multicast, or unspecified address.",
+	core.DirectoryAbsolutePathRequired: "Enter an absolute directory path or ~/ path on the sandbox machine, without repeated separators or . and .. segments.",
+	core.DirectoryRelativePathRequired: "Enter a subdirectory relative to the selected directory, without repeated separators or . and .. segments. Leave empty for the whole directory.",
+	core.DirectoryUnavailable:          "The directory does not exist or cannot be accessed. Check that it is on the sandbox machine and accessible to the service account.",
+	core.DirectoryRequired:             "This path is not a directory. Select a folder.",
+	core.DirectoryRootProhibited:       "The filesystem root cannot be connected. Select a specific folder.",
+	core.DirectorySymlinkProhibited:    "The directory path contains a symbolic link. Enter the actual directory path.",
+	core.DirectoryProtected:            "This directory overlaps protected program files, runtime data or assistant workspaces. Select another directory.",
+	core.DirectoryOutsideScope:         "This directory is outside the sandbox’s allowed scope. Select an allowed directory or contact an administrator.",
+	"pricing_refresh_failed":           "Model pricing could not be refreshed. The last valid prices are retained. Check the configured source and retry.",
+	"pricing_rules_invalid":            "The model pricing configuration is invalid. The last valid prices are retained. Check the rule format and values.",
+	"resource_not_disconnected":        "Disconnect this resource before deleting it.",
+	"resource_has_grants":              "This resource still has active permissions. Revoke them before deleting it.",
+	"network_target_unavailable":       "This network rule is no longer exposed by deployment.",
+	"sandbox_compute_unavailable":      "Compute is unavailable. Check the sandbox status.",
+	"storage_read_only":                "The directory is now read-only; its read/write connection cannot be restored.",
+	"sandbox_offline":                  "The sandbox is offline. Check its connection.",
+	"sandbox_disabled":                 "Enable this sandbox before continuing.",
+	"grant_exists":                     "The assistant already has an active grant for this resource. Edit it in the assistant’s permissions.",
+	"grant_changed":                    "The existing grant has changed. Review and edit the latest grant in the assistant’s permissions.",
+	"permission_request_changed":       "This permission request has been resolved or changed. Close the dialog to check its latest state.",
+	"permission_already_granted":       "An active grant already covers this request. No additional permission is needed.",
+	"maintenance_busy":                 "Another maintenance task is running. Try again after it finishes.",
+	"maintenance_not_cancellable":      "File commit or service restart is in progress and cannot be cancelled.",
+	"maintenance_not_installed":        "Install this instance with molr-setup first.",
+	"maintenance_runner_unavailable":   "Background maintenance is unavailable. Ask the installation owner to use molr-setup.",
+	"maintenance_permission_denied":    "Ask the installation owner to check maintenance directory permissions.",
+	"maintenance_admin_cli_required":   "System-wide updates require the installation owner to run the CLI on the host.",
+	"maintenance_start_timeout":        "The maintenance worker has not acknowledged startup. Check task status before retrying.",
+	"maintenance_invalid_request":      "Invalid maintenance request. Refresh the page and try again.",
+	"component_externally_managed":     "These programs are managed by the administrator.",
+	"component_platform_unsupported":   "No tested component package is available for this platform.",
+	"sandbox_ssh_directory":            "Cannot read the Runtime account’s .ssh directory or configuration.",
+	"sandbox_ssh_passphrase":           "This key needs a passphrase.",
+	"sandbox_ssh_key_invalid":          "Cannot unlock this key. Check the file and passphrase.",
+	"sandbox_ssh_host_changed":         "The SSH host key conflicts with the saved identity. Verify the target host.",
+	"sandbox_ssh_unreachable":          "Cannot reach the SSH host. Check its address, port and network.",
+	"plan_deleted":                     "This plan has been deleted.",
+	"plan_has_dependents":              "Other plans depend on this plan. Remove those dependencies first.",
+	"grant_already_used":               "This one-use authorization has been used. Create a new grant; editing cannot restore its use.",
+}
+
 // ErrorResponse contains only fixed messages, never raw wrapped errors or fields.
 type ErrorResponse struct {
 	Code      core.Code   `json:"code"`
@@ -138,24 +184,11 @@ func PublicError(err error, requestID core.ID) (int, ErrorResponse) {
 	if requestID.Validate() != nil {
 		requestID = ""
 	}
-	// Publish only reviewed, fixed reason codes; diagnostics stay private.
-	var reason core.Reason
-	switch value := core.ReasonOf(err); value {
-	case core.NetworkPrivateAddressDenied, core.NetworkHTTPNotAllowed, core.NetworkDestinationProhibited, "pricing_refresh_failed", "pricing_rules_invalid",
-		core.DirectoryAbsolutePathRequired, core.DirectoryRelativePathRequired, core.DirectoryUnavailable, core.DirectoryRequired,
-		core.DirectoryRootProhibited, core.DirectorySymlinkProhibited, core.DirectoryProtected, core.DirectoryOutsideScope,
-		"resource_not_disconnected", "resource_has_grants", "network_target_unavailable", "sandbox_compute_unavailable", "storage_read_only", "sandbox_offline", "sandbox_disabled",
-		"grant_exists", "grant_changed", "permission_request_changed", "permission_already_granted",
-		"maintenance_busy", "maintenance_not_cancellable", "maintenance_not_installed", "maintenance_runner_unavailable", "maintenance_permission_denied", "maintenance_admin_cli_required", "maintenance_start_timeout", "maintenance_invalid_request", "component_externally_managed", "component_platform_unsupported":
-		reason = value
-	}
-	if code == core.FailedPrecondition {
-		switch reason {
-		case "resource_not_disconnected":
-			message = "Disconnect this resource before deleting it."
-		case "resource_has_grants":
-			message = "This resource still has active permissions. Revoke them before deleting it."
-		}
+	reason := core.ReasonOf(err)
+	if detail, ok := publicReasons[reason]; ok {
+		message = detail
+	} else {
+		reason = ""
 	}
 	return status, ErrorResponse{Code: code, Message: message, RequestID: requestID, Reason: reason}
 }

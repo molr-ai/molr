@@ -4,7 +4,7 @@ import { Button } from '@molr/ui';
 import '@molr/ui/styles.css';
 import { LocaleProvider } from '../../src/state';
 import { ErrorToastProvider, useErrorToast, useErrorToasts } from '../../src/error-toasts';
-import { APIError } from '@molr/sdk';
+import { api, APIError } from '@molr/sdk';
 
 declare global { interface Window { retryNoticeCommits: number; retryNoticeWakeups: number } }
 window.retryNoticeCommits = 0;
@@ -15,8 +15,9 @@ function Example() {
  const limit=(delay:number)=>{setMounted(true);setError(new APIError('rate_limited','',429,Date.now()+delay));};
  return <main style={{maxWidth:640,margin:'32px auto',padding:16}}>
   <h1>Error retry countdown</h1>
-  <p>This fixture renders the shared error Toast with a simulated rate limit. It does not send requests.</p>
+  <p>This fixture renders the shared error Toast with a simulated rate limit. The API error example uses an intercepted request.</p>
   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+   <Button onClick={()=>void api.get('/api/fixture-error').catch(setError)}>API error</Button>
    <Button onClick={()=>limit(2500)}>Wait 2.5 seconds</Button>
    <Button onClick={()=>limit(5000)}>Wait 5 seconds</Button>
    <Button onClick={()=>limit(-1000)}>Expired deadline</Button>
