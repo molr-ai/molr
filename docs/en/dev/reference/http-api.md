@@ -245,6 +245,7 @@ Verified on 2026-10-03 against the registrations in `runtime/internal/api/*_rout
 | POST | `/api/resources/{id}/check` |
 | POST | `/api/sandboxes/connect` |
 | POST | `/api/sandboxes/disconnect` |
+| POST | `/api/sandboxes/delete` |
 | POST | `/api/sandboxes/rename` |
 | POST | `/api/sandboxes/resource` |
 | POST | `/api/sandboxes/test` |

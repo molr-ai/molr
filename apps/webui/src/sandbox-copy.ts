@@ -1,6 +1,7 @@
 import { useCopy } from './state';
 const zh = {
   managementStates: {installing: '正在安装', maintaining: '正在维护', repair: '需要修复', uninstalled: '已卸载 · 数据已保留', purged:'已清除实例数据'},
+  deleteSandbox: '删除沙盒', deleteSandboxHelp: '只删除 Molr 中的连接记录，远程服务、文件和数据都会保留。再次使用时需要重新添加连接。',
   disconnectedResources: '已断开资源', noDisconnected: '没有已断开的资源', reconnectResource: '重新连接', reconnectResourceHelp: '重新检查资源是否可用。连接成功后，仍有效的助理授权将恢复生效，有效期和额度用量保持不变。', deleteResource: '删除资源', deleteResourceHelp: '删除此资源的接入配置。实际文件、部署规则和历史记录保留；以后重新添加需要重新授权。', deleteBlocked: '仍有有效授权，请先由授权所属账号撤销。',
   accessEmptyHelp: '通过上方按钮选择助理并设置权限。', computeResourceHelp: '授权助理在此沙盒的执行限制内运行命令。',
   rename: '重命名', credentials: '更新连接凭证', test: '测试连接', testAgain: '重新检查', testing: '正在检查…', testSuccess: '连接成功', testFirst: '先测试连接以确认目标机器与能力。', testStale: '连接信息已改变，请重新测试。',
@@ -28,6 +29,7 @@ const zh = {
  storage: '存储', compute: '计算', network: '网络', readOnly: '只读', readWrite: '读写', memory: '内存上限', processes: '进程数上限', cpu: 'CPU 上限', timeout: '执行时限', seconds: '秒', exclusions: '排除范围', networkHelp: '排除项仅作用于当前网络规则；允许的目的地址还受实际连接时的检查。', workspace: '助理工作区', workspaceHelp: '每位助理的 /work 固定在 Runtime 本地。远程电脑只提供已授权目录与计算能力，不创建助理工作区。', toolsHelp: '工具由 Runtime 内置。沙盒工具会检查所选沙盒、资源范围和助理授权。', noTools: '未能加载工具目录', platform: '平台', isolation: '隔离状态', sandboxFilter: '所属沙盒', all: '全部沙盒', select: '选择沙盒', configured: '已配置', showDetails: '查看能力与限制',
 };
 const en: typeof zh = {
+  deleteSandbox: 'Delete sandbox', deleteSandboxHelp: 'Only the connection record in Molr will be deleted. The remote service, files and data will remain intact. Add a new connection to use this sandbox again.',
   managementStates: {installing:'Installing', maintaining:'Under maintenance', repair:'Needs repair', uninstalled:'Uninstalled · data retained', purged:'Private data purged'},
   disconnectedResources: 'Disconnected resources', noDisconnected: 'No disconnected resources', reconnectResource: 'Reconnect', reconnectResourceHelp: 'Check availability and reconnect. Existing active grants resume without resetting expiry or quota usage.', deleteResource: 'Delete resource', deleteResourceHelp: 'Delete this resource connection. Files, deployment rules and history are kept. Adding it again requires new grants.', deleteBlocked: 'Active grants remain. Their account owners must revoke them before deletion.',
   accessEmptyHelp: 'Choose an assistant and permissions using the button above.', computeResourceHelp: 'Grant assistants permission to run commands within this sandbox’s execution limits.',

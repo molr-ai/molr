@@ -46,8 +46,10 @@ export function useNavigation() {
     if (messageID) query.set('message', messageID);
     location.hash = `/${page}${id ? `/${(page === 'extensions' ? id.split('/').map(encodeURIComponent).join('/') : encodeURIComponent(id))}` : ''}${query.size ? `?${query}` : ''}`;
   }), []);
-  const navigateSandbox = useCallback((id = '') => guardedNavigation(() => {
-    location.hash = `/resources${id ? `?sandbox=${encodeURIComponent(id)}` : ''}`;
+  const navigateSandbox = useCallback((id = '', replace = false) => guardedNavigation(() => {
+    const path = `/resources${id ? `?sandbox=${encodeURIComponent(id)}` : ''}`;
+    if (replace) location.replace('#' + path);
+    else location.hash = path;
   }), []);
   const closePanel = useCallback(() => {
     if (!readRoute().panel) return;

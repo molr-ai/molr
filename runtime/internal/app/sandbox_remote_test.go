@@ -229,6 +229,31 @@ func TestRemoteSandboxStorageRoutingAuthorizationAndContext(t *testing.T) {
 	if core.CodeOf(err) != core.Forbidden {
 		t.Fatal("undeployed directory accepted", err)
 	}
+
+	change := func(action string, id core.ID, version core.Version) error {
+		_, err := admin(action, map[string]any{"ID": id, "Mutation": core.Mutation{IdempotencyKey: action, ExpectedVersion: version}})
+		return err
+	}
+	if err := change("delete", "local", 1); core.CodeOf(err) != core.InvalidArgument {
+		t.Fatal("local sandbox deletion", err)
+	}
+	if err := change("delete", connection.ID, connection.Version); core.CodeOf(err) != core.Conflict {
+		t.Fatal("connected sandbox deletion", err)
+	}
+	need(t, change("disconnect", connection.ID, connection.Version))
+	server.Close()
+	if err := change("delete", connection.ID, connection.Version); core.CodeOf(err) != core.Conflict {
+		t.Fatal("stale deletion", err)
+	}
+	need(t, change("delete", connection.ID, connection.Version+1))
+	if _, err := loadNode(t.Context(), f.b.store, connection.ID); !persistence.Missing(err) {
+		t.Fatal("connection still stored", err)
+	}
+	after, err := os.ReadFile(filepath.Join(remoteRoot, "allowed", "uploaded.png"))
+	need(t, err)
+	if !bytes.Equal(after, png) {
+		t.Fatal("deleting the connection changed remote data")
+	}
 }
 
 func TestStandaloneSandboxRequiresTLS(t *testing.T) {

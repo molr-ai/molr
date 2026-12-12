@@ -209,7 +209,7 @@ func TestOrdinaryUserHTTPManagementIsDenied(t *testing.T) {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
 	}
-	for _, path := range []string{"/api/plugins/install", "/api/plugins/configure", "/api/plugins/remove", "/api/sandboxes/connect"} {
+	for _, path := range []string{"/api/plugins/install", "/api/plugins/configure", "/api/plugins/remove", "/api/sandboxes/connect", "/api/sandboxes/delete"} {
 		w := request("POST", path, "{}")
 		if w.Code != 403 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())

@@ -50,9 +50,11 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
   const details = useQuery<SandboxResourceDetail[]>(query.data?.some(item => item.ID === selected) ? `/api/sandboxes/${selected}/resources` : null);
   const grants = useQuery<Grant[]>('/api/grants', true), assistants = useQuery<Assistant[]>('/api/assistants', true);
   useEffect(() => onMutation(path => {
+    if (path === '/api/sandboxes/delete') { query.reload(); return; }
     if (path.startsWith('/api/sandboxes/') || path.startsWith('/api/resources/') || path.startsWith('/api/grants')) { query.reload(); details.reload(); }
   }), [query.reload, details.reload]);
   const [editing, setEditing] = useState<SandboxView | null>(null), [disconnecting, setDisconnecting] = useState<SandboxView | null>(null), [renamingSandbox, setRenamingSandbox] = useState<SandboxView | null>(null), [adding, setAdding] = useState(false);
+  const [deletingSandbox, setDeletingSandbox] = useState<SandboxView | null>(null);
   const [removing, setRemoving] = useState<Resource | null>(null), [renaming, setRenaming] = useState<Resource | null>(null), [access, setAccess] = useState<Resource | null>(null);
   const [showDisconnected, setShowDisconnected] = useState(false);
   const [reconnecting, setReconnecting] = useState<Resource | null>(null), [deleting, setDeleting] = useState<Resource | null>(null);
@@ -84,7 +86,9 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
     ...(administrator?[{ id: 'maintenance', label: locale==='zh'?'服务端维护':'Server maintenance', icon: <RefreshCw size={15} />, onSelect: () => setMaintenance(sandbox.ID) }]:[]),
     ...(!sandbox.Method || sandbox.Method==='https' ? [{ id: 'credentials', label: copy.credentials, icon: <ShieldCheck size={15} />, onSelect: () => setEditing(sandbox) }] : []),
     ...(sandbox.State !== 'disconnected' ? [{ id: 'disconnect', label: copy.disconnect, icon: <Unplug size={15} />, danger: true, separatorBefore: true, onSelect: () => setDisconnecting(sandbox) }] : []),
+    ...(administrator && sandbox.State === 'disconnected' && !sandbox.Maintenance ? [{ id: 'delete', label: copy.deleteSandbox, icon: <Trash2 size={15} />, danger: true, separatorBefore: true, onSelect: () => setDeletingSandbox(sandbox) }] : []),
   ] : [];
+  const deleteSandbox = useMutation([deletingSandbox]);
   const disconnectResource = useMutation([removing]);
   const disconnectSandbox = useMutation([disconnecting]);
   const reconnectResource = useMutation([reconnecting]), deleteResource = useMutation([deleting]);
@@ -146,6 +150,11 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
     <ModalPresence>{editing && <SandboxConnection sandbox={editing} onClose={() => setEditing(null)} onConnected={setSelected} />}</ModalPresence>
     <ModalPresence>{adding && sandbox && kind !== 'full_access' && <AddSandboxResource sandbox={sandbox} kind={kind} onClose={() => setAdding(false)} onConnected={resource => { setAdding(false); setAccess(resource); }} />}</ModalPresence>
     <ModalPresence>{renamingSandbox && <RenameSandbox sandbox={renamingSandbox} onClose={() => setRenamingSandbox(null)} />}</ModalPresence>
+    <ModalPresence>{deletingSandbox && <Confirm danger title={copy.deleteSandbox} description={`${deletingSandbox.Name} — ${copy.deleteSandboxHelp}`} onClose={() => setDeletingSandbox(null)} onConfirm={async () => {
+      await deleteSandbox('/api/sandboxes/delete', { ID: deletingSandbox.ID }, deletingSandbox.Version);
+      setPreferred('local');
+      navigateSandbox('', true);
+    }} />}</ModalPresence>
     <ModalPresence>{disconnecting && <Confirm danger title={copy.disconnect} description={copy.disconnectHelp} onClose={() => setDisconnecting(null)} onConfirm={() => disconnectSandbox('/api/sandboxes/disconnect', { ID: disconnecting.ID }, disconnecting.Version)} />}</ModalPresence>
     <ModalPresence>{removing && <Confirm danger title={t.resources.disconnect} description={t.resources.disconnectHelp} onClose={() => setRemoving(null)} onConfirm={() => disconnectResource('/api/resources/disconnect', { ID: removing.ID }, removing.Version)} />}</ModalPresence>
     <ModalPresence>{renaming && <RenameSandboxResource resource={renaming} onClose={() => setRenaming(null)} />}</ModalPresence>
