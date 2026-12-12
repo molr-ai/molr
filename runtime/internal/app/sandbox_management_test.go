@@ -184,3 +184,38 @@ func TestManagedSandboxRequestIsIdempotentAcrossResume(t *testing.T) {
 		t.Fatal("different request reused receipt")
 	}
 }
+
+func TestDisconnectManagedSandboxInRepair(t *testing.T) {
+	f := newResourceAccessFixture(t, func(c *config.Config, _ string) { c.Sandbox.Enabled = false })
+	ctx := t.Context()
+	s := f.b.remote
+	c := sandboxConnection{OwnerID: catalog.Scope, View: sandboxView{ID: "sb_fixture", Method: "ssh", State: "repair", Version: 2}, Management: &nodeTarget{Method: "ssh"}}
+	save := func() {
+		need(t, f.b.store.Write(ctx, func(ctx context.Context, tx persistence.Tx) error { return saveNode(ctx, tx, c) }))
+	}
+	disconnect := func(version core.Version) error {
+		raw, err := json.Marshal(map[string]any{"ID": c.View.ID, "Mutation": core.Mutation{ExpectedVersion: version, IdempotencyKey: "disconnect-repair"}})
+		need(t, err)
+		_, err = s.admin(ctx, f.owner, "disconnect", raw)
+		return err
+	}
+	c.View.Maintenance = "active"
+	save()
+	if err := disconnect(2); core.CodeOf(err) != core.Conflict {
+		t.Fatal("disconnect during maintenance", err)
+	}
+	c.View.Maintenance = ""
+	save()
+	if _, err := s.connection(ctx, f.owner, c.View.ID); core.CodeOf(err) != core.Forbidden {
+		t.Fatal("repair node usable", err)
+	}
+	if err := disconnect(1); core.CodeOf(err) != core.Conflict {
+		t.Fatal("stale disconnect", err)
+	}
+	need(t, disconnect(2))
+	got, err := loadNode(ctx, f.b.store, c.View.ID)
+	need(t, err)
+	if got.View.State != "disconnected" || got.View.Version != 3 || got.Management == nil {
+		t.Fatal("unexpected disconnect result", got.View.State, got.View.Version)
+	}
+}

@@ -716,6 +716,8 @@ New model tools are assistant_list, assistant_hire and assistant_dismiss. conver
 
 ## Managed sandbox connections
 
+Administrators can use `POST /api/sandboxes/disconnect` to disconnect managed nodes in the `available` or `repair` state. The version must match and no maintenance operation may be in progress. Disconnecting does not require access to the remote host.
+
 Administrator browser sessions call `POST /api/sandboxes/management`. `Action=options` returns the Runtime host, platform and saved SSH profiles. `targets` lists local Docker or WSL targets. `ssh-preview` returns metadata for local import candidates. `ssh-probe` obtains the host fingerprint before login. `ssh-save`, `ssh-bind`, `ssh-unbind`, `ssh-unlock`, `ssh-rename` and `ssh-forget` manage explicitly selected credentials and bindings under the existing sensitive-action verification settings.
 
 When `options` returns `ManualInstallOnly: true`, connect an existing sandbox. Installation, reinstallation and updates read `versions/<version>.json` for the exact stable Runtime version and verify the protocol and target platform. Dedicated Docker containers use the matching version tag and verify its commit. Missing matches return the reason `sandbox_manual_install` on synchronous requests or in the background operation’s `ErrorReason`.
