@@ -44,3 +44,46 @@ test('sandbox uses a sidebar on tablet and list/detail navigation on phones', as
   expect((await section.boundingBox())!.y - ((await tabs.boundingBox())!.y + (await tabs.boundingBox())!.height)).toBeLessThanOrEqual(22);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('deleting a disconnected sandbox requires confirmation and returns to the list', async ({ page }) => {
+  let deleted = false;
+  await page.route(url => url.pathname === '/api/sandboxes', async route => {
+    const response = await route.fetch();
+    const nodes = await response.json();
+    if (!deleted) nodes.push({ ...nodes[0], ID: 'sb_demo', Local: false, Name: 'Demo server', State: 'disconnected', Version: 3 });
+    await route.fulfill({ response, json: nodes });
+  });
+  await page.route('**/api/sandboxes/sb_demo/resources', route => route.fulfill({ json: [] }));
+  await page.route('**/api/sandboxes/delete', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ ID: 'sb_demo', Mutation: { ExpectedVersion: 3 } });
+    deleted = true;
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/#/resources');
+  await page.getByLabel('Username', { exact: true }).fill('owner');
+  await page.getByLabel('Password', { exact: true }).fill('webui-e2e-password-2026!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('tab', { name: 'Sandboxes', exact: true }).click();
+  const entry = page.locator('.sandbox-item').filter({ hasText: 'Demo server' });
+  await entry.click();
+  const open = async () => {
+    await page.locator('.sandbox-heading-actions').getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Delete sandbox' }).click();
+  };
+  await open();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Demo server');
+  await expect(dialog).toContainText('remote service, files and data');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  expect(deleted).toBe(false);
+  await open();
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.locator('.sandbox-sidebar')).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await expect(page).not.toHaveURL(/sandbox=sb_demo/);
+  expect(deleted).toBe(true);
+  await page.goBack();
+  await expect(page).not.toHaveURL(/sandbox=sb_demo/);
+  await page.unrouteAll({ behavior: 'wait' });
+});

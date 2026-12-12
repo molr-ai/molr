@@ -245,6 +245,7 @@ Runtime 仍是 Go 单体，不加载 Go 动态业务模块；已实现的 [Plugi
 | POST | `/api/resources/{id}/check` |
 | POST | `/api/sandboxes/connect` |
 | POST | `/api/sandboxes/disconnect` |
+| POST | `/api/sandboxes/delete` |
 | POST | `/api/sandboxes/rename` |
 | POST | `/api/sandboxes/resource` |
 | POST | `/api/sandboxes/test` |

@@ -322,7 +322,7 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 			return tx.Put(ctx, "sandbox.connections", persistence.Key(catalogOwner, id), sandboxConnection{OwnerID: catalogOwner, View: v, Secret: secret, Digest: digest})
 		})
 		return v, err
-	case "disconnect":
+	case "disconnect", "delete":
 		var q struct {
 			ID       core.ID
 			Mutation core.Mutation
@@ -332,6 +332,29 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 		}
 		if err := q.Mutation.Validate(true); err != nil {
 			return nil, err
+		}
+		if q.ID.Validate() != nil || q.ID == "local" {
+			return nil, core.Invalid("sandbox_id", "remote sandbox required")
+		}
+		if action == "delete" {
+			return nil, s.adapters.store.Write(ctx, func(ctx context.Context, tx persistence.Tx) error {
+				key := persistence.Key(catalogOwner, q.ID)
+				var current sandboxConnection
+				if err := tx.Get(ctx, "sandbox.connections", key, &current); err != nil {
+					return err
+				}
+				v := current.View
+				if current.OwnerID != catalogOwner || v.ID != q.ID || v.Local {
+					return denied()
+				}
+				if v.State != "disconnected" || v.Maintenance != "" || v.Version != q.Mutation.ExpectedVersion {
+					return core.NewError(core.Conflict, "sandbox changed")
+				}
+				if err := s.audit(ctx, p, "sandbox.delete", q.ID); err != nil {
+					return err
+				}
+				return tx.Delete(ctx, "sandbox.connections", key)
+			})
 		}
 		c, err := s.connection(ctx, p, q.ID)
 		if err != nil {

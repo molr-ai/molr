@@ -103,7 +103,7 @@ func (s *HTTPServer) sandboxRoutes() {
 	})
 	s.handle("GET /api/tools", func(r *http.Request) (any, error) { return invoke(r, "tools", nil) })
 	s.handle("GET /api/sandboxes", func(r *http.Request) (any, error) { return invoke(r, "list", nil) })
-	for _, action := range []string{"connect", "disconnect", "resource", "test", "rename", "management"} {
+	for _, action := range []string{"connect", "disconnect", "delete", "resource", "test", "rename", "management"} {
 		s.handle("POST /api/sandboxes/"+action, func(r *http.Request) (any, error) {
 			raw, err := decode[json.RawMessage](r)
 			if err != nil {
