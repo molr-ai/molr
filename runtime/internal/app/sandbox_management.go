@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"molr.ai/runtime/internal/auth"
+	"molr.ai/runtime/internal/buildinfo"
 	"molr.ai/runtime/internal/catalog"
 	"molr.ai/runtime/internal/config"
 	"molr.ai/runtime/internal/core"
@@ -63,7 +64,7 @@ type sandboxManagement struct {
 	clients         map[core.ID]nodeClientCache
 	admin           *auth.Manager
 	vault           *credential.Vault
-	source          string
+	source, version string
 	sshDir, account string
 	mu              sync.Mutex
 	unlocked        map[core.ID]temporarySSHLogin
@@ -74,7 +75,7 @@ type sandboxManagement struct {
 }
 
 func newSandboxManagement(cfg config.Config, identity *auth.Manager, vault *credential.Vault) *sandboxManagement {
-	m := &sandboxManagement{admin: identity, vault: vault, source: cfg.Updates.Source, unlocked: map[core.ID]temporarySSHLogin{}}
+	m := &sandboxManagement{admin: identity, vault: vault, version: buildinfo.Version, source: cfg.Updates.Source, unlocked: map[core.ID]temporarySSHLogin{}}
 	if installation := updates.ReadInstallation(cfg.ConfigPath, cfg.Updates.Source); installation != nil && m.source == "" {
 		m.source = installation.Source
 	}
@@ -138,7 +139,7 @@ func (s *sandboxRouter) nodeOptions(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	name, _ := os.Hostname()
-	return map[string]any{"Machine": name, "OS": runtime.GOOS, "Profiles": profiles}, nil
+	return map[string]any{"Machine": name, "OS": runtime.GOOS, "Profiles": profiles, "ManualInstallOnly": !nodeVersion.MatchString(s.managed.version)}, nil
 }
 
 func (s *sandboxRouter) manageNode(ctx context.Context, p core.Principal, raw json.RawMessage) (any, error) {

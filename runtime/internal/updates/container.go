@@ -71,7 +71,15 @@ func (s *Service) containerRequest(ctx context.Context, path, token string) ([]b
 	return data, response.Header, ""
 }
 
-func (s *Service) fetchContainer(ctx context.Context) (*Release, string) {
+// ContainerVersion resolves a fixed release tag without consulting the update recommendation.
+func (s *Service) ContainerVersion(ctx context.Context, version string) (*Release, string) {
+	if !stableVersion.MatchString(version) {
+		return nil, "invalid_version"
+	}
+	return s.fetchContainer(ctx, version)
+}
+
+func (s *Service) fetchContainer(ctx context.Context, tag string) (*Release, string) {
 	image := s.state.Current.ContainerImage
 	if !containerRepository.MatchString(image) {
 		return nil, "invalid_source"
@@ -91,7 +99,7 @@ func (s *Service) fetchContainer(ctx context.Context) (*Release, string) {
 		return nil, "invalid_manifest"
 	}
 	prefix := "/v2/" + repository
-	const tag = "latest"
+
 	data, headers, code := s.containerRequest(ctx, prefix+"/manifests/"+tag, auth.Token)
 	if code != "" {
 		return nil, code
@@ -107,7 +115,7 @@ func (s *Service) fetchContainer(ctx context.Context) (*Release, string) {
 	a := index.Annotations
 	version, revision := a["org.opencontainers.image.version"], a["org.opencontainers.image.revision"]
 	timestamp, err := time.Parse(time.RFC3339, a["org.opencontainers.image.created"])
-	if err != nil || timestamp.IsZero() || !stableVersion.MatchString(version) || !commit.MatchString(revision) || a["org.opencontainers.image.source"] != "https://github.com/"+repository {
+	if (tag != "latest" && tag != version) || err != nil || timestamp.IsZero() || !stableVersion.MatchString(version) || !commit.MatchString(revision) || a["org.opencontainers.image.source"] != "https://github.com/"+repository {
 		return nil, "invalid_manifest"
 	}
 	seen := map[string]bool{}

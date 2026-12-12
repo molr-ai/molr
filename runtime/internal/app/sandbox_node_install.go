@@ -68,7 +68,7 @@ func targetPlatform(ctx context.Context, r nodeRunner) (string, string, error) {
 	}
 	words := strings.Fields(strings.ToLower(output))
 	if len(words) != 2 {
-		return "", "", nodeProblem("unsupported target platform")
+		return "", "", manualInstallRequired()
 	}
 	osName, arch := words[0], words[1]
 	switch arch {
@@ -78,7 +78,7 @@ func targetPlatform(ctx context.Context, r nodeRunner) (string, string, error) {
 		arch = "arm64"
 	}
 	if (osName != "linux" && osName != "darwin") || (arch != "amd64" && arch != "arm64") {
-		return "", "", nodeProblem("unsupported target platform")
+		return "", "", manualInstallRequired()
 	}
 	return osName, arch, nil
 }
@@ -225,21 +225,11 @@ func (s *sandboxRouter) planRelease(ctx context.Context, r nodeRunner) (nodeRele
 	if err != nil {
 		return nodeRelease{}, err
 	}
-	if r.node.Dedicated {
-		image, err := dockerRelease(ctx, arch)
-		if err != nil {
-			return nodeRelease{}, err
-		}
-		native, err := s.managed.releaseFor(ctx, osName, arch)
-		if err != nil {
-			return nodeRelease{}, err
-		}
-		if native.Version != image.Version || native.Commit != image.Commit {
-			return nodeRelease{}, nodeProblem("published image and compatible node release differ")
-		}
-		return image, nil
+	native, err := s.managed.releaseFor(ctx, osName, arch)
+	if err != nil || !r.node.Dedicated {
+		return native, err
 	}
-	return s.managed.releaseFor(ctx, osName, arch)
+	return dockerRelease(ctx, native)
 }
 func (s *sandboxRouter) stageNode(ctx context.Context, r nodeRunner, release nodeRelease) error {
 	if r.node.Dedicated {
