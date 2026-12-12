@@ -131,6 +131,10 @@ func TestSandboxPresentationPreservesCredentialsAndOwnerBoundary(t *testing.T) {
 	out, err = call(f.owner, "details", map[string]any{"ID": view.ID})
 	need(t, err)
 	details := out.([]sandboxResourceDetail)
+	if len(details) != 2+len(view.Info.Networks) {
+		t.Fatal("expected storage, default compute and each exposed network", details)
+	}
+	details = slices.DeleteFunc(details, func(d sandboxResourceDetail) bool { return d.ID != remote.ID })
 	if len(details) != 1 || details[0].Capacity == nil || details[0].Capacity.StorageBytes <= 0 {
 		t.Fatal("remote filesystem capacity missing", details)
 	}

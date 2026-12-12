@@ -95,9 +95,6 @@ func forwardCompute(t *testing.T, b *Bundle, owner core.Principal, remote bool) 
 	view, err := router.admin(t.Context(), owner, "connect", raw)
 	need(t, err)
 	id := view.(sandboxView).ID
-	raw, _ = json.Marshal(map[string]any{"SandboxID": id, "Kind": "compute", "SourceID": "compute", "Name": "Remote compute", "Mutation": core.Mutation{IdempotencyKey: "forward-compute"}})
-	_, err = router.admin(t.Context(), owner, "resource", raw)
-	need(t, err)
 	rows, err := persistence.Scan[resource.Resource](t.Context(), b.store, "business.resources")
 	need(t, err)
 	for _, r := range rows {

@@ -316,6 +316,11 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 			} else if q.ID != "" {
 				return err
 			}
+			if q.ID == "" {
+				if err := s.registerRemoteDefaults(ctx, v); err != nil {
+					return err
+				}
+			}
 			if err := s.audit(ctx, p, "sandbox.connect", id); err != nil {
 				return err
 			}

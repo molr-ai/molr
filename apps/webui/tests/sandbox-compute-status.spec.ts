@@ -61,12 +61,16 @@ test('compute status separates disabled, controlled execution, full access and o
   await expect(overview).not.toContainText('Full access available');
   state = 'disconnected';
   await refresh();
-  await expect(summary).toContainText('Compute node disconnected');
+  await expect(overview).toContainText('Compute node disconnected');
+  await expect(summary).toHaveCount(0);
+  await expect(compute.locator('.sandbox-resource-heading')).toContainText('Unavailable');
+  await expect(page.locator('.sandbox-empty')).toHaveCount(0);
+  await expect(page.getByText('Use Update credentials to reconnect.', { exact: false })).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('empty compute uses execution guidance and storage/network have specific deployment guidance', async ({ page }) => {
-  let shell = false;
+  let shell = false, state = 'available';
   await page.route(url => url.pathname === '/api/resources', async route => {
     const response = await route.fetch(), data = await response.json();
     await route.fulfill({ response, json: Array.isArray(data) ? [] : { ...data, Items: [] } });
@@ -74,7 +78,7 @@ test('empty compute uses execution guidance and storage/network have specific de
   await page.route(url => url.pathname === '/api/sandboxes', async route => {
     const response = await route.fetch(), nodes = await response.json();
     for (const node of nodes) {
-      node.State = 'available';
+      node.State = state;
       Object.assign(node.Info, { Enabled: true, Directories: [], Networks: [], AllowDirectoryPaths: false });
       Object.assign(node.Info.Capabilities, { Shell: shell, FullAccess: true, Reason: shell ? 'available' : 'sandbox_helper_unavailable' });
     }
@@ -98,4 +102,13 @@ test('empty compute uses execution guidance and storage/network have specific de
   await expect(page.locator('.sandbox-empty')).toContainText('No directories exposed');
   await page.getByRole('tab', { name: /^(Network|网络)$/ }).click();
   await expect(page.locator('.sandbox-empty')).toContainText('No networks exposed');
+  state = 'disconnected';
+  await page.getByRole('button', { name: 'Check again', exact: true }).click();
+  const reconnect = page.getByText('Use Update credentials to reconnect.', { exact: false });
+  for (const [name, title] of [['Compute', 'Compute not connected'], ['Storage', 'No directories connected'], ['Network', 'No networks added']]) {
+    await page.getByRole('tab', { name, exact: true }).click();
+    await expect(page.locator('.sandbox-empty')).toContainText(title);
+    await expect(reconnect).toHaveCount(1);
+    await expect(page.locator('.sandbox-section')).not.toContainText('Update credentials');
+  }
 });

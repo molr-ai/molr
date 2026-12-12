@@ -116,9 +116,6 @@ func TestShellTasksRemoteTTYAndArchivedOutput(t *testing.T) {
 	view, err := router.admin(t.Context(), owner, "connect", raw)
 	need(t, err)
 	id := view.(sandboxView).ID
-	raw, _ = json.Marshal(map[string]any{"SandboxID": id, "Kind": "compute", "SourceID": "compute", "Name": "Remote compute", "Mutation": core.Mutation{IdempotencyKey: "compute"}})
-	_, err = router.admin(t.Context(), owner, "resource", raw)
-	need(t, err)
 	resources, err := persistence.Scan[resource.Resource](t.Context(), b.store, "business.resources")
 	need(t, err)
 	var compute core.ID
@@ -134,22 +131,26 @@ func TestShellTasksRemoteTTYAndArchivedOutput(t *testing.T) {
 	need(t, err)
 	_, err = b.shellTasks.Execute(t.Context(), e, tools.ShellRequest{SandboxID: id, ComputeID: compute, TTY: true, Script: "exec /bin/sh -i"})
 	need(t, err)
-	// Once the session is ready, each observation fetches stdout and stderr
-	// exactly once, including after a transient read failure.
+	// The first observation fails. Retrying it must not mirror any logs until
+	// there is output, then a successful observation mirrors each stream once.
 	var previous int64
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		select {
 		case calls := <-observedBackend.polls:
-			if i > 0 && calls-previous != 2 {
-				t.Fatalf("poll mirrored logs %d times; want one stdout/stderr pair", calls-previous)
+			if i == 1 {
+				if calls != previous {
+					t.Fatal("failed observation mirrored logs")
+				}
+				_, err = b.shellTasks.Manage(t.Context(), e.Principal, e.AssistantID, tools.ShellTaskRequest{Action: "write", TaskID: e.OperationID, Generation: 1, Data: "echo ready\n"})
+				need(t, err)
+			}
+			if i == 2 && calls-previous != 2 {
+				t.Fatalf("observation mirrored logs %d times; want one stdout/stderr pair", calls-previous)
 			}
 			previous = calls
 		case <-time.After(8 * time.Second):
 			t.Fatal("remote observation stopped reading logs")
 		}
-	}
-	if observedBackend.reads.Load() < 3 {
-		t.Fatal("remote read did not recover")
 	}
 	deadline := time.Now().Add(8 * time.Second)
 	for {
@@ -196,14 +197,14 @@ func (b *shellObservationBackend) Call(ctx context.Context, q sm.Request) (json.
 	if q.Method == "shell_output" {
 		b.outputs.Add(1)
 	}
-	if q.Method == "shell_read" {
+	if q.Method == "shell_observe" {
 		read := b.reads.Add(1)
 		select {
 		case b.polls <- b.outputs.Load():
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		if read == 2 {
+		if read == 1 {
 			return nil, core.NewError(core.Unavailable, "temporary read failure")
 		}
 	}
