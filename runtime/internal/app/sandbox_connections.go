@@ -361,12 +361,25 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 				return tx.Delete(ctx, "sandbox.connections", key)
 			})
 		}
-		c, err := s.connection(ctx, p, q.ID)
+		c, err := loadNode(ctx, s.adapters.store, q.ID)
 		if err != nil {
 			return nil, err
 		}
-		if c.View.Version != q.Mutation.ExpectedVersion || c.View.Maintenance != "" {
-			return nil, core.NewError(core.Conflict, "sandbox changed")
+		validateDisconnect := func(node sandboxConnection) error {
+			v := node.View
+			if node.OwnerID != catalogOwner || v.ID != q.ID || v.Local || v.State == "disconnected" {
+				return denied()
+			}
+			if v.Version != q.Mutation.ExpectedVersion || v.Maintenance != "" {
+				return core.NewError(core.Conflict, "sandbox changed")
+			}
+			if node.Management != nil && v.State != "available" && v.State != "repair" {
+				return denied()
+			}
+			return nil
+		}
+		if err := validateDisconnect(c); err != nil {
+			return nil, err
 		}
 		if err = s.invalidate(ctx, p); err != nil {
 			return nil, err
@@ -376,8 +389,8 @@ func (s *sandboxRouter) admin(ctx context.Context, p core.Principal, action stri
 			if err := tx.Get(ctx, "sandbox.connections", persistence.Key(catalogOwner, q.ID), &current); err != nil {
 				return err
 			}
-			if current.View.Version != q.Mutation.ExpectedVersion {
-				return core.NewError(core.Conflict, "sandbox changed")
+			if err := validateDisconnect(current); err != nil {
+				return err
 			}
 			current.View.State = "disconnected"
 			current.View.Version++

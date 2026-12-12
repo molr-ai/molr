@@ -713,6 +713,8 @@ API 合同测试使用真实 HTTP server、Auth、CSRF、持久限流、Realtime
 
 ## 受管沙盒连接
 
+管理员可通过 `POST /api/sandboxes/disconnect` 断开状态为 `available` 或 `repair` 的受管节点。节点必须没有进行中的维护任务，且请求版本与当前版本一致。断开操作无需访问远程主机。
+
 管理员浏览器会话调用 `POST /api/sandboxes/management`。`Action=options` 查询 Runtime 主机、平台和已保存的 SSH 主机配置，`targets` 列举运行账号的本机 Docker 或 WSL 目标。`ssh-preview` 只返回本机导入候选的元数据。`ssh-probe` 在提交登录凭证前读取主机指纹，`ssh-save`、`ssh-bind`、`ssh-unbind`、`ssh-unlock`、`ssh-rename`、`ssh-forget` 负责管理员选定的凭证和引用，采用现有敏感操作验证配置。
 
 `options` 的 `ManualInstallOnly` 为真时仅支持接入已部署的沙盒。自动安装、重装和更新按当前 Runtime 正式版本号读取 `versions/<version>.json`，校验协议和目标平台。专用 Docker 容器使用同版本标签并校验提交。没有匹配版本时，同步请求返回原因码 `sandbox_manual_install`，后台操作通过 `ErrorReason` 返回该原因码。
