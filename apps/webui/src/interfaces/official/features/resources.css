@@ -146,7 +146,6 @@
 .sandbox-access-row h3 { overflow-wrap: anywhere; }
 .sandbox-access-row p { font-size: var(--text-xs); line-height: 1.6; margin: 5px 0; }
 .sandbox-access-row small { font-size: var(--text-xs); }
-.sandbox-connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: var(--text-xs); }
 .default-sandbox { margin-bottom: 1.5rem; }
 .sandbox-workspace pre { max-width: 100%; overflow: auto; }
 .resources-workspace > .ui-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -265,3 +264,29 @@
   .sandbox-sidebar[hidden], .sandbox-detail[hidden] { display: none; }
   .sandbox-connect { flex-shrink: 0; }
 }
+.sandbox-methods { display: grid; gap: 10px; }
+.sandbox-methods button {
+ display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center;
+ padding: 16px; border: 1px solid var(--color-border); border-radius: 14px;
+ background: var(--color-surface); text-align: start; font: inherit; color: var(--color-text); cursor: pointer;
+}
+.sandbox-methods button:hover, .sandbox-methods button:focus-visible { background: linear-gradient(var(--color-ghost-hover),var(--color-ghost-hover)),var(--color-surface); }
+.sandbox-methods small { display: block; color: var(--color-text-muted); font-size: var(--text-xs); }
+.sandbox-back { display: flex; gap: 8px; align-items: center; font-size: var(--text-lg); font-weight: 600; }
+.sandbox-address { display: grid; grid-template-columns: minmax(0,1fr) 92px; gap: 12px; }
+.sandbox-address > * { min-width: 0; }
+.sandbox-fingerprint { display: flex; gap: 8px; align-items: center; }
+.sandbox-fingerprint code { min-width: 0; user-select: all; }
+.sandbox-wizard summary { cursor: pointer; }
+.sandbox-wizard details[open] summary { margin-bottom: 12px; }
+.sandbox-wizard code, .sandbox-wizard p { overflow-wrap: anywhere; }
+@media (max-width: 345px) { .sandbox-address { grid-template-columns: minmax(0,1fr); } }
+@media (prefers-reduced-motion: no-preference) {
+ .sandbox-wizard form { animation: sandbox-enter 150ms ease-out; }
+ @keyframes sandbox-enter { from { opacity: 0; transform: translateX(10px); } }
+}
+
+.sandbox-manual { display: flex; gap: 12px; align-items: center; font-size: var(--text-xs); color: var(--color-text-muted); }
+.sandbox-manual::before, .sandbox-manual::after { content: ''; flex: 1; height: 1px; background: var(--color-border); }
+.sandbox-methods button span { min-width: 0; overflow-wrap: anywhere; }
+.sandbox-methods button:disabled { color: var(--color-text-muted); cursor: not-allowed; background: var(--color-surface); }

@@ -1149,7 +1149,8 @@ test('resource tabs expose tools and sandbox-scoped resources', async ({ page })
   await openSandboxList(page);
   await openSandboxConnection(page);
   const dialog = page.getByRole('dialog', { name: 'Connect sandbox', exact: true });
-  for (const label of ['Host', 'Login user']) await expect(dialog.getByLabel(label, { exact: true })).toBeVisible();
+  await dialog.getByRole('button',{name:/Remote server/}).click();
+  for (const label of ['Host', 'Login user']) await expect(page.getByRole('dialog',{name:'Remote server'}).getByLabel(label, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -2732,17 +2733,16 @@ test('sandbox selection persists and connection changes invalidate a successful 
   await expect(resourceCategory(page, 'Network')).toHaveAttribute('aria-selected', 'true');
   await openSandboxList(page);
   await openSandboxConnection(page);
-  const dialog = page.getByRole('dialog', { name: 'Connect sandbox', exact: true });
-  await dialog.getByRole('combobox', { name: 'Connection method' }).click();
-  await page.getByRole('option', { name: 'HTTPS address and connection code', exact: true }).click();
-  const save = dialog.getByRole('button', { name: 'Connect sandbox', exact: true });
-  await expect(save).toBeDisabled();
+  await page.getByRole('button',{name:/Existing sandbox/}).click();
+  const dialog=page.getByRole('dialog',{name:'Existing sandbox'});
+  const save=dialog.getByRole('button',{name:'Confirm connection'});
+  await expect(dialog.getByRole('button',{name:'Test connection'})).toBeDisabled();
   await dialog.getByLabel('Name', { exact: true }).fill('Test sandbox');
   await dialog.getByLabel('Service URL', { exact: true }).fill('https://sandbox.invalid');
   await dialog.getByLabel('Connection code', { exact: true }).fill('bad-pin');
   await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();
   await expect(dialog.getByLabel('Connection code', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   const info = (await (await page.request.get('/api/sandboxes')).json())[0].Info;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -2752,16 +2752,16 @@ test('sandbox selection persists and connection changes invalidate a successful 
   await dialog.getByLabel('Connection code', { exact: true }).fill('y'.repeat(40));
   release();
   await expect(dialog.getByRole('button', { name: 'Test connection', exact: true })).toBeEnabled();
-  await expect(save).toBeDisabled(); // The in-flight response checked the old token.
+  await expect(save).toHaveCount(0); // The in-flight response checked the old token.
   await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();
   await expect(save).toBeEnabled();
   await dialog.locator('.ui-alert--positive').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog.locator('.ui-alert--positive')).toHaveCount(0);
   await expect(save).toBeEnabled(); // Dismissing feedback does not invalidate the tested credentials.
-  await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();
+  await dialog.getByRole('button',{name:'Show test results'}).click();
   await expect(dialog.locator('.ui-alert--positive')).toBeVisible();
   await dialog.getByLabel('Connection code', { exact: true }).fill('z'.repeat(40));
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
 });
 
 for (const [preset, name, endpoint] of [
