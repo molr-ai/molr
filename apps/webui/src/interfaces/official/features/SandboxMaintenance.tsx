@@ -30,7 +30,7 @@ type Target = {
 };
 type Inspect = { Node: SandboxView; Target: Target | null; Operation: Operation };
 const path = '/api/sandboxes/management';
-const stages: Record<string, [string, string]> = {
+export const stages: Record<string, [string, string]> = {
   checking: ['检查节点', 'Checking node'],
   staging: ['准备并传输发行包', 'Preparing and transferring release'],
   waiting: ['等待当前任务结束', 'Waiting for running tasks'],
