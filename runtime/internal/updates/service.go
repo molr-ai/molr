@@ -154,7 +154,7 @@ var commit = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func (s *Service) fetch(ctx context.Context) (*Release, string) {
 	if s.state.Current.Distribution == "container" {
-		return s.fetchContainer(ctx)
+		return s.fetchContainer(ctx, "latest")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.source+"/latest-"+s.state.Current.OS+"-"+s.state.Current.Arch+".json", nil)
 	if err != nil {

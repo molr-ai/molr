@@ -16,6 +16,7 @@ type Operation = {
   Stage: string;
   Action: string;
   Error: string;
+  ErrorReason?: string;
   Active: number;
 };
 type Target = {
@@ -49,7 +50,7 @@ export function SandboxMaintenance({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { locale } = useCopy(),
+  const { locale, t } = useCopy(),
     zh = locale === 'zh',
     l = (a: string, b: string) => (zh ? a : b);
   const { invalidateTopics } = useData();
@@ -164,7 +165,7 @@ export function SandboxMaintenance({
               }
               tone={op.State === 'failed' ? 'danger' : op.State === 'done' ? 'positive' : 'neutral'}
             >
-              {op.Error ||
+              {op.ErrorReason === 'sandbox_manual_install' ? t.errorReasons.sandbox_manual_install : op.Error ||
                 (busy && op.Stage === 'waiting'
                   ? l('运行中的操作', 'Active operations') + ' · ' + op.Active
                   : undefined)}

@@ -288,6 +288,7 @@ SQLite 实现接线与恢复安全：真实数据库聚合器持有独立实例�
 | `internal/buildinfo` | `UserAgent` | `internal/agent/model.TestTDDModelCatalogAndGenerationRequireCurrentAuthorization` |
 | `internal/buildinfo` | `Current` | `TestInjectedReleaseIdentityWinsOverVCSFallback` |
 | `internal/releaseplatform` | `Supported` | `TestSupportMatchesInstallableTargets` |
+| `internal/updates` | `Service.ContainerVersion` | `TestContainerVersionUsesOnlyExactTag` |
 | `internal/updates` | `Compare`, `Development` | `TestVersionPrecedence` |
 | `internal/updates` | `New`, `Service.Check`, `Service.Snapshot` | `TestCheckCoalescesAndRetainsSuccessfulResult`, `TestReleaseChecksStableRegardlessOfConfiguredChannel`, `TestNativePrereleasesCompareAgainstStableWithoutDowngrading`, `TestMissingStableClearsRecommendationAndCanRecover`, `TestContainerChecksStableForEveryCurrentChannel`, `TestContainerMissingStableDoesNotFallBackOrHideRegistryErrors`, `TestContainerRejectsInvalidOrUnavailableImagesAndRetainsLastSuccess` |
 | `internal/updates` | `Service.Run` | `TestCanceledLifecycleDoesNotCheck` |

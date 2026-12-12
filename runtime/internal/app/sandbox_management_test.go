@@ -133,9 +133,31 @@ func TestContainerReadinessBudget(t *testing.T) {
 	})
 }
 
+func TestManagedSandboxDevelopmentRequiresManualInstall(t *testing.T) {
+	f := newResourceAccessFixture(t, func(c *config.Config, _ string) { c.Sandbox.Enabled = false })
+	s := f.b.remote
+	s.managed.version = "1.2.3-rc.1"
+	options, err := s.nodeOptions(t.Context())
+	need(t, err)
+	if options.(map[string]any)["ManualInstallOnly"] != true {
+		t.Fatal(options)
+	}
+	q := nodeRequest{Action: "install", Name: "fixture", Mutation: core.Mutation{IdempotencyKey: "unsupported-install"}}
+	if _, err = s.changeNode(t.Context(), f.owner, q); core.ReasonOf(err) != manualInstallReason {
+		t.Fatal(err)
+	}
+	s.managed.version = "1.2.3"
+	options, err = s.nodeOptions(t.Context())
+	need(t, err)
+	if options.(map[string]any)["ManualInstallOnly"] != false {
+		t.Fatal(options)
+	}
+}
+
 func TestManagedSandboxRequestIsIdempotentAcrossResume(t *testing.T) {
 	f := newResourceAccessFixture(t, func(c *config.Config, _ string) { c.Sandbox.Enabled = false })
 	s := f.b.remote
+	s.managed.version = "1.2.3"
 	n := nodeTarget{Method: "wsl", Distribution: "fixture", Instance: newNodeInstance()}
 	c := sandboxConnection{OwnerID: catalog.Scope, View: sandboxView{ID: "sb_fixture", Method: "wsl", State: "purged", Version: 9}, Management: &n}
 	need(t, f.b.store.Write(t.Context(), func(ctx context.Context, tx persistence.Tx) error { return saveNode(ctx, tx, c) }))

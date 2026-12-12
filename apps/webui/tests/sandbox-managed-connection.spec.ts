@@ -118,7 +118,7 @@ test('sandbox connection methods use the Runtime host and import only selected S
   await expect(dialog).toHaveCount(0);
 });
 
-test('WSL installation follows events and retries the same node', async ({ page }) => {
+for (const missing of [false, true]) test(missing ? 'missing matching sandbox directs users to an existing sandbox' : 'WSL installation follows events and retries the same node', async ({ page }) => {
   await page.goto('/#/resources');
   await page.getByLabel('Username', { exact: true }).fill('owner');
   await page.getByLabel('Password', { exact: true }).fill('webui-e2e-password-2026!');
@@ -153,7 +153,7 @@ test('WSL installation follows events and retries the same node', async ({ page 
     }
   });
   await page.route('**/api/sandboxes/maintenance/wait', (route) =>
-    route.fulfill({ json: { ...operation, State: 'failed', Error: 'Fixture failure', Sequence: 2 } }),
+    route.fulfill({ json: { ...operation, State: 'failed', Error: 'Fixture failure', ErrorReason: missing ? 'sandbox_manual_install' : undefined, Sequence: 2 } }),
   );
   await openSandboxConnection(page);
   await page.getByRole('button', { name: /WSL/ }).click();
@@ -164,6 +164,15 @@ test('WSL installation follows events and retries the same node', async ({ page 
       const auth = page.getByRole('dialog', { name: 'Verify identity' });
       await auth.getByLabel('Runtime sign-in password', { exact: true }).fill('webui-e2e-password-2026!');
       await auth.getByRole('button', { name: 'Verify', exact: true }).click();
+    }
+    if (missing) {
+      const dialog = page.getByRole('dialog', { name: 'Installation failed' });
+      await expect(dialog.getByText(/Install the sandbox manually/)).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Existing sandbox' }).click();
+      await expect(page.getByLabel('Service URL', { exact: true })).toBeVisible();
+      expect(calls).toEqual(['install']);
+      return;
     }
     if (label === 'Connect and install') await expect(page.getByText('Fixture failure')).toBeVisible();
   }

@@ -33,7 +33,7 @@ type Profile = {
   Port: number;
   Fingerprint: string;
 };
-type Options = { Machine: string; OS: string; Profiles: Profile[] | null };
+type Options = { ManualInstallOnly: boolean; Machine: string; OS: string; Profiles: Profile[] | null };
 type Release = { Version: string; Commit: string; Digest: string };
 type Operation = {
   ID: string;
@@ -43,6 +43,7 @@ type Operation = {
   Stage: string;
   Action: string;
   Error: string;
+  ErrorReason?: string;
   Active: number;
   Release: Release;
 };
@@ -94,6 +95,7 @@ export function SandboxChooser({
   onClose: () => void;
   onConnected: (id: string, maintenance?: boolean) => void;
 }) {
+  const { t } = useCopy();
   const { options, reload, error: optionsError } = useNodeOptions(),
     l = useLabels(),
     auth = useReauthentication();
@@ -206,6 +208,7 @@ export function SandboxChooser({
     return (
       <InstallResult
         initial={op}
+        connectExisting={() => { setOp(undefined); setMethod('https'); }}
         dependencies={deps && method === 'ssh'}
         id={op?.NodeID || connected}
         finish={finish}
@@ -214,6 +217,7 @@ export function SandboxChooser({
   if (!method)
     return (
       <ConnectionDialog title={l('连接沙盒', 'Connect sandbox')} onClose={onClose}>
+        {options?.ManualInstallOnly && <Alert tone="neutral" title={t.errorReasons.sandbox_manual_install} />}
         <div className="sandbox-methods">
           {modes
             .filter((m) => m.id !== 'wsl' || options?.OS === 'windows')
@@ -221,6 +225,7 @@ export function SandboxChooser({
               <button
                 type="button"
                 key={id}
+                disabled={id !== 'https' && (!options || options.ManualInstallOnly)}
                 onClick={() => {
                   setChoices(undefined);
                   setDiscoveryError(undefined);
@@ -608,11 +613,13 @@ export function SandboxChooser({
   );
 }
 function InstallResult({
+  connectExisting,
   initial,
   id,
   finish,
   dependencies,
 }: {
+  connectExisting: () => void;
   initial?: Operation;
   id: string;
   finish: (id: string, maintenance?: boolean) => void;
@@ -621,7 +628,7 @@ function InstallResult({
   const l = useLabels(),
     auth = useReauthentication(),
     action = useAction();
-  const { locale } = useCopy();
+  const { locale, t } = useCopy();
   const [op, setOp] = useState(initial),
     [error, setError] = useState<unknown>();
   const [node, setNode] = useState<SandboxView>();
@@ -654,6 +661,7 @@ function InstallResult({
     return () => c.abort();
   }, [op, error, id]);
   useErrorToast(error || action.error);
+  const manual = op?.ErrorReason === 'sandbox_manual_install';
   const close = () => finish(id);
   const title = running
     ? l('正在安装沙盒', 'Installing sandbox')
@@ -672,7 +680,7 @@ function InstallResult({
           if (!open && !action.busy) close();
         }}
         footer={
-          <>
+          manual ? <Button onClick={connectExisting}>{l('已部署的沙盒', 'Existing sandbox')}</Button> : <>
             {!success && !running && (
               <Button variant="secondary" disabled={action.busy} onClick={() => finish(id, true)}>
                 {l('修改配置', 'Manage settings')}
@@ -739,7 +747,7 @@ function InstallResult({
               </p>
             </>
           ) : (
-            <Alert tone="danger" title={op?.Error || title} />
+            <Alert tone="danger" title={manual ? t.errorReasons.sandbox_manual_install : op?.Error || title} />
           )}
         </div>
       </Dialog>

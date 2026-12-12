@@ -66,6 +66,10 @@ func (m *sandboxManagement) download(ctx context.Context, raw string, w io.Write
 			raw = next.String()
 			continue
 		}
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+			resp.Body.Close()
+			return downloadMissing
+		}
 		if resp.StatusCode != 200 || resp.ContentLength > limit {
 			resp.Body.Close()
 			return nodeProblem(fmt.Sprintf("download returned HTTP %d or exceeds size limit", resp.StatusCode))
@@ -83,19 +87,42 @@ func (m *sandboxManagement) download(ctx context.Context, raw string, w io.Write
 	return nodeProblem("too many release redirects")
 }
 
+var downloadMissing = nodeProblem("download not found")
+
+func (m *sandboxManagement) downloadRelease(ctx context.Context, raw string, w io.Writer, limit int64) error {
+	err := m.download(ctx, raw, w, limit)
+	if err == downloadMissing {
+		return manualInstallRequired()
+	}
+	return err
+}
+
+const manualInstallReason core.Reason = "sandbox_manual_install"
+
+func manualInstallRequired() error {
+	return &core.Error{Code: core.FailedPrecondition, Reason: manualInstallReason, Message: "Automatic installation is not supported. Install the sandbox manually, then connect via Existing sandbox."}
+}
+
 func (m *sandboxManagement) releaseFor(ctx context.Context, osName, arch string) (nodeRelease, error) {
+	return m.versionRelease(ctx, m.version, osName, arch)
+}
+
+func (m *sandboxManagement) versionRelease(ctx context.Context, version, osName, arch string) (nodeRelease, error) {
+	if !nodeVersion.MatchString(version) {
+		return nodeRelease{}, manualInstallRequired()
+	}
 	source := strings.TrimRight(m.source, "/")
 	if source == "" {
-		source = "https://molr.ai/releases/stable"
+		source = "https://molr.ai/releases"
 	}
-	for _, suffix := range []string{"/preview", "/nightly"} {
-		source = strings.TrimSuffix(source, suffix)
-	}
-	if !strings.HasSuffix(source, "/stable") {
-		source += "/stable"
+	for _, suffix := range []string{"/stable", "/preview", "/nightly"} {
+		if strings.HasSuffix(source, suffix) {
+			source = strings.TrimSuffix(source, suffix)
+			break
+		}
 	}
 	var data strings.Builder
-	if err := m.download(ctx, source+"/manifest.json", &data, 2<<20); err != nil {
+	if err := m.downloadRelease(ctx, source+"/versions/"+version+".json", &data, 2<<20); err != nil {
 		return nodeRelease{}, err
 	}
 	var manifest struct {
@@ -104,28 +131,30 @@ func (m *sandboxManagement) releaseFor(ctx context.Context, osName, arch string)
 		Version, Commit, Channel string
 		Platforms                []struct{ OS, Arch, File, URL, SHA256 string }
 	}
-	if err := json.Unmarshal([]byte(data.String()), &manifest); err != nil || manifest.Schema != 1 || manifest.Channel != "stable" || !nodeVersion.MatchString(manifest.Version) || !nodeCommit.MatchString(manifest.Commit) {
-		return nodeRelease{}, nodeProblem("invalid stable release manifest")
+	if err := json.Unmarshal([]byte(data.String()), &manifest); err != nil || manifest.Schema != 1 || manifest.Channel != "stable" || manifest.Version != version || !nodeCommit.MatchString(manifest.Commit) {
+		return nodeRelease{}, manualInstallRequired()
 	}
 	if manifest.Protocol != sm.ProtocolVersion {
-		return nodeRelease{}, nodeProblem("no compatible managed sandbox release")
+		return nodeRelease{}, manualInstallRequired()
 	}
 	for _, a := range manifest.Platforms {
-		if a.OS == osName && a.Arch == arch && a.File == "molr_"+manifest.Version+"_"+osName+"_"+arch+".tar.gz" && shaPattern.MatchString(a.SHA256) {
+		if a.OS == osName && a.Arch == arch && a.File == "molr_"+manifest.Version+"_"+osName+"_"+arch+".tar.gz" && a.URL != "" && shaPattern.MatchString(a.SHA256) {
 			return nodeRelease{manifest.Version, manifest.Commit, a.SHA256, osName, arch, a.URL}, nil
 		}
 	}
-	return nodeRelease{}, nodeProblem("no release for target platform")
+	return nodeRelease{}, manualInstallRequired()
 }
-func dockerRelease(ctx context.Context, arch string) (nodeRelease, error) {
-	current := buildinfo.Info{OS: "linux", Arch: arch, Distribution: "container", ContainerImage: "ghcr.io/molr-ai/molr"}
-	s := updates.New("https://ghcr.io", false, current, platform.PublicHTTPClient("https://ghcr.io"))
-	snapshot := s.Check(ctx, false)
-	if snapshot.Latest == nil {
-		return nodeRelease{}, nodeProblem("no compatible Docker image")
+func dockerRelease(ctx context.Context, native nodeRelease) (nodeRelease, error) {
+	current := buildinfo.Info{OS: "linux", Arch: native.Arch, Distribution: "container", ContainerImage: nodeImage}
+	service := updates.New("https://ghcr.io", false, current, platform.PublicHTTPClient("https://ghcr.io"))
+	image, code := service.ContainerVersion(ctx, native.Version)
+	if code == "network_error" || code == "timeout" || code == "source_unavailable" {
+		return nodeRelease{}, nodeProblem("Docker registry unavailable")
 	}
-	r := snapshot.Latest
-	return nodeRelease{Version: r.Version, Commit: r.Commit, Digest: r.Digest, OS: "linux", Arch: arch}, nil
+	if image == nil || image.Commit != native.Commit {
+		return nodeRelease{}, manualInstallRequired()
+	}
+	return nodeRelease{Version: image.Version, Commit: image.Commit, Digest: image.Digest, OS: "linux", Arch: native.Arch}, nil
 }
 func (s *sandboxRouter) stagedRelease(ctx context.Context, r nodeRelease) (*os.File, error) {
 	dir := filepath.Join(s.adapters.dataDir, "maintenance", "sandbox-packages")
@@ -152,7 +181,7 @@ func (s *sandboxRouter) stagedRelease(ctx context.Context, r nodeRelease) (*os.F
 	tmp := f.Name()
 	defer os.Remove(tmp)
 	h := sha256.New()
-	err = s.managed.download(ctx, r.URL, io.MultiWriter(f, h), 512<<20)
+	err = s.managed.downloadRelease(ctx, r.URL, io.MultiWriter(f, h), 512<<20)
 	if err == nil && hex.EncodeToString(h.Sum(nil)) != r.Digest {
 		err = nodeProblem("release checksum mismatch")
 	}

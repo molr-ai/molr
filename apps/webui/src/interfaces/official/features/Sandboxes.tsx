@@ -34,7 +34,7 @@ const isConnected = (sandbox: SandboxView) => sandbox.State === 'available';
 function statusLabel(sandbox: SandboxView, copy: ReturnType<typeof useSandboxCopy>) {
   if(Object.hasOwn(copy.managementStates,sandbox.State))return copy.managementStates[sandbox.State as keyof typeof copy.managementStates];
   if (sandbox.State === 'disconnected') return copy.disconnected;
-  if (sandbox.Local && !sandbox.Info.Enabled) return copy.disabled;
+  if (sandbox.State === 'disabled' || (isConnected(sandbox) && !sandbox.Info.Enabled)) return copy.disabled;
   return isConnected(sandbox) ? sandbox.Local ? copy.ready : copy.connected : copy.offline;
 }
 export function Sandboxes({ resources, resourceID = '', connecting, onConnectingChange }: { resources: Resource[]; resourceID?: string; connecting: boolean; onConnectingChange: (open: boolean) => void }) {
@@ -73,6 +73,14 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
   const connected = !!sandbox && isConnected(sandbox), enabled = connected && sandbox.Info.Enabled;
   const computeState = sandbox ? sandboxComputeState(sandbox.Info, sandbox.State) : 'offline';
   const computeReady = computeState === 'ready';
+  const inactive = sandbox && !enabled ? {
+    title: statusLabel(sandbox, copy),
+    description: sandbox.State === 'offline' ? copy.offlineHelp : connected || sandbox.State === 'disabled' ? copy.disabledHelp : '',
+  } : null;
+  const canShowAccess = enabled && (kind === 'full_access' ? sandbox.Info.Capabilities.FullAccess : kind !== 'compute' || computeReady);
+  const accessResource = canShowAccess && access ? resources.find(item => item.ID === access.ID && (item.SandboxID || 'local') === selected && item.State === access.State) : undefined;
+  useEffect(() => { if (!accessResource) setAccess(null); }, [accessResource]);
+  useEffect(() => { if (!enabled) setShowDisconnected(false); }, [enabled]);
   const liveGrants = activeResourceGrants(grants.data ?? [], assistants.data ?? []);
   const grantDataReady = !!grants.data && !!assistants.data;
   const sources = sandbox ? sourceOptions(sandbox, kind === 'full_access' ? 'compute' : kind, copy) : [];
@@ -92,18 +100,13 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
   const disconnectResource = useMutation([removing]);
   const disconnectSandbox = useMutation([disconnecting]);
   const reconnectResource = useMutation([reconnecting]), deleteResource = useMutation([deleting]);
-  const renderEmptyResources = (node: SandboxView) => {
-    const empty = (title: string, description: string) => <div className="sandbox-empty"><Empty title={title} description={description} /></div>;
-    if (node.State !== 'disconnected') {
-      if (kind === 'compute' && !computeReady) return null; // ComputeSummary explains the unavailable capability.
-      if (node.State === 'disabled' || (connected && !node.Info.Enabled)) return empty(copy.disabled, copy.disabledHelp);
-      if (!connected) return empty(copy.offline, copy.offlineHelp);
-      if (!sources.length && kind === 'storage') return empty(copy.directoriesNeeded, copy.directoriesHelp);
-      if (!sources.length && kind === 'network') return empty(copy.networksNeeded, copy.networksHelp);
-    }
-    if (kind === 'storage') return empty(copy.noDirectories, copy.noDirectoriesHelp);
-    if (kind === 'network') return empty(copy.noNetworks, copy.noNetworksHelp);
-    return empty(copy.noCompute, copy.noComputeHelp);
+  const renderEmptyResources = () => {
+    if (kind === 'compute' && !computeReady) return null;
+    if (!sources.length && kind === 'storage') return sandboxEmpty(copy.directoriesNeeded, copy.directoriesHelp);
+    if (!sources.length && kind === 'network') return sandboxEmpty(copy.networksNeeded, copy.networksHelp);
+    if (kind === 'storage') return sandboxEmpty(copy.noDirectories, copy.noDirectoriesHelp);
+    if (kind === 'network') return sandboxEmpty(copy.noNetworks, copy.noNetworksHelp);
+    return sandboxEmpty(copy.noCompute, copy.noComputeHelp);
   };
   const renderResource = (resource: Resource) => {
     if (!sandbox) return null;
@@ -115,7 +118,7 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
       <div className="sandbox-resource-body"><div className="sandbox-resource-heading"><h3>{sandboxResourceName(resource, copy)}</h3><Badge dot={false} tone={resource.State === 'disconnected' ? 'neutral' : kind === 'storage' ? 'neutral' : usable ? 'positive' : 'neutral'}>{resource.State === 'disconnected' ? copy.disconnected : !usable ? copy.unavailableShort : kind === 'storage' ? resource.Actions.includes('write') ? copy.readWrite : copy.readOnly : usable ? copy.available : copy.unavailableShort}</Badge></div>
       {resource.State === 'offline' && <p className="muted">{(t.errorReasons as Record<string, string>)[resource.Reason ?? ''] ?? sandboxReason(t, resource.Reason)}</p>}
       <ResourceDetails sandbox={sandbox} resource={resource} detail={detail} loading={details.loading && !details.data} /></div>
-      <div className="sandbox-resource-footer">{disconnected && <Button size="sm" variant="secondary" onClick={() => setReconnecting(resource)} disabled={!connected}><Plug size={15} />{copy.reconnectResource}</Button>}<Button size="sm" variant="ghost" onClick={() => setAccess(resource)} disabled={!grantDataReady}><Users size={15} />{disconnected ? copy.access : grantDataReady ? count ? `${copy.authorized} · ${count}` : copy.grant : t.loading}</Button><DropdownMenu label={t.more} align="end" trigger={<IconButton label={`${t.more} · ${sandboxResourceName(resource, copy)}`}><Ellipsis size={16} /></IconButton>} items={resourceMenu} />{!disconnected && !count && grantDataReady && <span className="muted">{copy.noAccess}</span>}</div>
+      <div className="sandbox-resource-footer">{disconnected && <Button size="sm" variant="secondary" onClick={() => setReconnecting(resource)} disabled={!connected}><Plug size={15} />{copy.reconnectResource}</Button>}{(usable || (disconnected && canShowAccess)) && <Button size="sm" variant="ghost" onClick={() => setAccess(resource)} disabled={!grantDataReady}><Users size={15} />{disconnected ? copy.access : grantDataReady ? count ? `${copy.authorized} · ${count}` : copy.grant : t.loading}</Button>}<DropdownMenu label={t.more} align="end" trigger={<IconButton label={`${t.more} · ${sandboxResourceName(resource, copy)}`}><Ellipsis size={16} /></IconButton>} items={resourceMenu} />{usable && !count && grantDataReady && <span className="muted">{copy.noAccess}</span>}</div>
     </article>;
 
   };
@@ -138,20 +141,20 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
           {enabled && sandbox.Info.Capabilities.FullAccess && <span><ShieldCheck size={14} />{copy.fullAccessAvailable}</span>}
         </div>{sandbox.CheckedAt && <p className="sandbox-checked">{copy.checkedAt} · {new Date(sandbox.CheckedAt).toLocaleTimeString(locale)} · {sandbox.Info.Capabilities.OS || 'Linux'}</p>}</div></div>
         {Object.hasOwn(copy.managementStates,sandbox.State) ? <Alert tone="neutral" title={statusLabel(sandbox,copy)}/> : !connected || !sandbox.Info.Enabled ? <Alert tone="warning" title={sandbox.State === 'disconnected' ? copy.disconnected : sandbox.State === 'disabled' ? copy.disabled : !connected ? copy.offline : copy.disabled}>{sandbox.State === 'disconnected' ? copy.reconnectHelp : sandbox.State === 'disabled' ? copy.disabledHelp : !connected ? connectionError(copy, sandbox.ConnectionReason) : copy.disabledHelp}{sandbox.State === 'offline' && <p>{copy.snapshot}</p>}</Alert> : null}
-        <Tabs label={copy.title} value={kind} onValueChange={setKind} items={kinds.map(value => { const Icon = icons[value]; return { value, label: value === 'full_access' ? fullAccessLabel(locale === 'zh') : copy[value], icon: <Icon size={15} />, content: value === kind && (kind === 'full_access' ? <FullAccessSection sandbox={sandbox} resources={resources} grants={liveGrants} ready={grantDataReady} onAccess={setAccess} /> : <div className="sandbox-section">
+        <Tabs label={copy.title} value={kind} onValueChange={setKind} items={kinds.map(value => { const Icon = icons[value]; return { value, label: value === 'full_access' ? fullAccessLabel(locale === 'zh') : copy[value], icon: <Icon size={15} />, content: value === kind && (kind === 'full_access' ? <FullAccessSection inactive={inactive} sandbox={sandbox} resources={resources} grants={liveGrants} ready={grantDataReady} onAccess={setAccess} /> : <div className="sandbox-section">
           {kind === 'compute' && <ComputeSummary sandbox={sandbox} />}
           {kind === 'storage' && <StorageSummary sandbox={sandbox} resources={workspace ? [workspace, ...rows] : rows} details={details.data} loading={details.loading && !details.data} />}
           {kind === 'network' && <div className="sandbox-workspace-summary sandbox-network-summary"><Globe size={18} /><div><h3>{copy.networkOverview}</h3><p>{usesNetworkToggle(sandbox?.Info.Capabilities.NetworkBackend) ? (sandbox?.Info.Capabilities.NetworkBackend === 'appcontainer-toggle' ? copy.windowsNetworkHelp : copy.nativeNetworkHelp) : copy.networkQuotaHelp}</p></div><SettingsHelp label={copy.networkOverview} content={usesNetworkToggle(sandbox?.Info.Capabilities.NetworkBackend) ? (sandbox?.Info.Capabilities.NetworkBackend === 'appcontainer-toggle' ? copy.windowsNetworkHelp : copy.nativeNetworkHelp) : `${copy.automaticNetwork} ${copy.networkTransportHelp}`} /></div>}
           {kind === 'storage' && sandbox.Local && <div className="sandbox-workspace-summary sandbox-storage-summary sandbox-assistant-workspace" data-resource-id={workspace?.ID}>
             <HardDrive size={18} /><div><h3>{workspace ? sandboxResourceName(workspace, copy) : copy.workspace} <code>/work</code></h3><p>{copy.workspaceDescription}</p></div>
-            <span className="sandbox-row-actions"><Badge dot={false}>{enabled && sandbox.Info.Storage ? copy.available : copy.unavailableShort}</Badge>{workspace && sandbox.Info.WorkspaceProjectQuotas && <Button size="sm" variant="ghost" disabled={!grantDataReady} onClick={() => setAccess(workspace)}>{copy.workspaceCapacity}</Button>}</span>
+            <span className="sandbox-row-actions"><Badge dot={false}>{enabled && sandbox.Info.Storage ? copy.available : copy.unavailableShort}</Badge>{enabled && workspace && sandbox.Info.WorkspaceProjectQuotas && <Button size="sm" variant="ghost" disabled={!grantDataReady} onClick={() => setAccess(workspace)}>{copy.workspaceCapacity}</Button>}</span>
           </div>}
-          <div className="sandbox-section-heading"><h3>{kind === 'storage' ? copy.directories : kind === 'network' ? copy.networkPolicy : copy.compute}</h3><div className="sandbox-row-actions">{disconnectedRows.length > 0 && <Button size="sm" variant="ghost" onClick={() => { details.reload(); setShowDisconnected(true); }}>{copy.disconnectedResources} · {disconnectedRows.length}</Button>}<SettingsHelp label={copy.sourceLabel} content={copy.limitsHelp} />{(canAdd || kind === 'storage') && <Button size="sm" variant="secondary" disabled={!canAdd} onClick={() => setAdding(true)}><Plus size={14} />{addLabel}</Button>}</div></div>
-          {rows.length ? <div className="sandbox-resources">{rows.map(renderResource)}</div> : renderEmptyResources(sandbox)}
+          <div className="sandbox-section-heading"><h3>{kind === 'storage' ? copy.directories : kind === 'network' ? copy.networkPolicy : copy.compute}</h3><div className="sandbox-row-actions">{enabled && disconnectedRows.length > 0 && <Button size="sm" variant="ghost" onClick={() => { details.reload(); setShowDisconnected(true); }}>{copy.disconnectedResources} · {disconnectedRows.length}</Button>}<SettingsHelp label={copy.sourceLabel} content={copy.limitsHelp} />{(canAdd || kind === 'storage') && <Button size="sm" variant="secondary" disabled={!canAdd} onClick={() => setAdding(true)}><Plus size={14} />{addLabel}</Button>}</div></div>
+          {inactive ? sandboxEmpty(inactive.title, inactive.description) : rows.length ? <div className="sandbox-resources">{rows.map(renderResource)}</div> : renderEmptyResources()}
         </div>) }; })} />
       </div>}
     </div>
-    <ModalPresence>{showDisconnected && <Drawer open side={compact ? 'bottom' : 'right'} title={copy.disconnectedResources} onOpenChange={open => { if (!open && !access && !renaming && !reconnecting && !deleting) setShowDisconnected(false); }}>
+    <ModalPresence>{enabled && showDisconnected && <Drawer open side={compact ? 'bottom' : 'right'} title={copy.disconnectedResources} onOpenChange={open => { if (!open && !access && !renaming && !reconnecting && !deleting) setShowDisconnected(false); }}>
       <div className="sandbox-disconnected-resources">
       {disconnectedRows.length ? <div className="sandbox-resources">{disconnectedRows.map(renderResource)}</div> : <Empty title={copy.noDisconnected} />}</div>
     </Drawer>}</ModalPresence>
@@ -171,7 +174,7 @@ export function Sandboxes({ resources, resourceID = '', connecting, onConnecting
     <ModalPresence>{disconnecting && <Confirm danger title={copy.disconnect} description={copy.disconnectHelp} onClose={() => setDisconnecting(null)} onConfirm={() => disconnectSandbox('/api/sandboxes/disconnect', { ID: disconnecting.ID }, disconnecting.Version)} />}</ModalPresence>
     <ModalPresence>{removing && <Confirm danger title={t.resources.disconnect} description={t.resources.disconnectHelp} onClose={() => setRemoving(null)} onConfirm={() => disconnectResource('/api/resources/disconnect', { ID: removing.ID }, removing.Version)} />}</ModalPresence>
     <ModalPresence>{renaming && <RenameSandboxResource resource={renaming} onClose={() => setRenaming(null)} />}</ModalPresence>
-    <ModalPresence>{access && <SandboxAccess resources={resources} fullAccess={kind === 'full_access'} resource={resources.find(item => item.ID === access.ID) ?? access} canGrant={enabled && (kind === 'full_access' ? !!sandbox?.Info.Capabilities.FullAccess : kind !== 'compute' || computeReady) && (resources.find(item => item.ID === access.ID) ?? access).State === 'available'} onClose={() => setAccess(null)} />}</ModalPresence>
+    <ModalPresence>{accessResource && <SandboxAccess resources={resources} fullAccess={kind === 'full_access'} resource={accessResource} canGrant={accessResource.State === 'available'} onClose={() => setAccess(null)} />}</ModalPresence>
   </div>;
 }
 function SandboxRefreshButton({ label, busy, onClick }: { label: string; busy: boolean; onClick: () => void }) {
@@ -195,20 +198,24 @@ function SandboxRefreshButton({ label, busy, onClick }: { label: string; busy: b
   }, [busy]);
   return <IconButton label={label} className="sandbox-refresh" disabled={busy} aria-busy={busy} data-spinning={busy || spinning} onClick={onClick}><RefreshCw ref={icon} size={17} /></IconButton>;
 }
-function FullAccessSection({ sandbox, resources, grants, ready, onAccess }: { sandbox: SandboxView; resources: Resource[]; grants: Grant[]; ready: boolean; onAccess: (resource: Resource) => void }) {
+function sandboxEmpty(title: string, description: string) {
+  return <div className="sandbox-empty"><Empty title={title} description={description} /></div>;
+}
+function FullAccessSection({ sandbox, resources, grants, ready, onAccess, inactive }: { inactive: { title: string; description: string } | null; sandbox: SandboxView; resources: Resource[]; grants: Grant[]; ready: boolean; onAccess: (resource: Resource) => void }) {
   const { t, locale } = useCopy(), copy = useSandboxCopy(), zh = locale === 'zh';
   const compute = resources.find(r => r.Kind === 'compute' && (r.SandboxID || 'local') === sandbox.ID && r.State === 'available');
-  const available = sandbox.State === 'available' && sandbox.Info.Enabled && sandbox.Info.Capabilities.FullAccess;
+  const available = !inactive && sandbox.Info.Capabilities.FullAccess;
   const count = new Set(grants.filter(g => g.ResourceID === compute?.ID && g.Scope.FullAccess).map(g => g.AssistantID)).size;
   return <div className="sandbox-section">
-    <div className="sandbox-workspace-summary"><ShieldCheck size={18} /><div><h3>{fullAccessLabel(zh)}</h3><p>{fullAccessHelp(zh)}</p></div><Badge dot={false} tone={available ? 'positive' : 'neutral'}>{available ? copy.available : copy.unavailableShort}</Badge></div>
-    {compute ? <article className="sandbox-resource" data-resource-id={compute.ID}>
+    <div className="sandbox-workspace-summary"><ShieldCheck size={18} /><div><h3>{fullAccessLabel(zh)}</h3><p>{fullAccessHelp(zh)}</p></div>{!inactive && <Badge dot={false} tone={available ? 'positive' : 'neutral'}>{available ? copy.available : copy.unavailableShort}</Badge>}</div>
+    {inactive ? sandboxEmpty(inactive.title, inactive.description)
+      : !available ? sandboxEmpty(copy.unavailableShort, zh ? '此沙盒尚未开放完全访问权限。' : 'Full access is not available on this sandbox.')
+      : compute ? <article className="sandbox-resource" data-resource-id={compute.ID}>
       <div className="sandbox-resource-body"><div className="sandbox-resource-heading"><h3>{zh ? '完全访问权限' : 'Full access permission'}</h3></div>
       <p className="muted">{zh ? '独立授予，可设置有效期或随时撤销。存储、计算和网络权限仍可分别管理。' : 'Grant independently, set an expiry or revoke at any time. Storage, compute and network permissions remain separately managed.'}</p></div>
       <div className="sandbox-resource-footer"><Button size="sm" variant="ghost" disabled={!ready} onClick={() => onAccess(compute)}><Users size={15} />{ready ? count ? `${copy.authorized} · ${count}` : copy.grant : t.loading}</Button>{!count && ready && <span className="muted">{copy.noAccess}</span>}</div>
-    </article> : <Empty title={copy.noCompute} description={copy.noComputeHelp} />}
+    </article> : sandboxEmpty(copy.noCompute, copy.noComputeHelp)}
     {available && <HostPrograms key={sandbox.ID} sandboxID={sandbox.ID} />}
-    {!available && <p className="muted sandbox-resource-description">{zh ? '此沙盒尚未开放完全访问权限。' : 'Full access is not available on this sandbox.'}</p>}
   </div>;
 }
 function capacityLimit(machine: number | undefined, ceiling: number | undefined): number | undefined {
@@ -240,7 +247,6 @@ function StorageSummary({ sandbox, resources, details, loading }: { sandbox: San
 }
 function ComputeSummary({ sandbox }: { sandbox: SandboxView }) {
   const { t, locale } = useCopy(), copy = useSandboxCopy(), caps = sandbox.Info.Capabilities, state = sandboxComputeState(sandbox.Info, sandbox.State), ready = state === 'ready';
-  if (state === 'disconnected') return null;
   const host = sandbox.Info.HostCapacity, ceilings = sandbox.Info.AuthorizationCeilings;
   const cpu = capacityLimit(host?.CPUPercent, ceilings?.CPUPercent), memory = capacityLimit(host?.MemoryBytes, ceilings?.MemoryBytes), processes = capacityLimit(host?.Processes, ceilings?.Processes);
   const unknown = locale === 'zh' ? '未知' : 'Unknown';
@@ -251,12 +257,22 @@ function ComputeSummary({ sandbox }: { sandbox: SandboxView }) {
     [copy.timeout, locale === 'zh' ? '由助理的计算授权决定' : 'Defined by the assistant’s compute grant'],
     ...(gpus.length ? [['GPU', <div className="sandbox-gpu-list">{gpus.map(g => <div className="sandbox-gpu" key={g.ID}><span>{gpuName(g.ID, gpus, locale)}{host?.GPUs?.includes(g) ? (locale === 'zh' ? '（随计算权限共享使用）' : ' (shared with compute permission)') : g.Available ? '' : locale === 'zh' ? '（不可用）' : ' (unavailable)'}</span><div className="sandbox-gpu-usage"><UsageSnapshot label={locale === 'zh' ? 'GPU 占用' : 'GPU usage'} value={g.UtilizationPercent} /><UsageSnapshot label={locale === 'zh' ? '显存占用' : 'GPU memory usage'} value={g.MemoryUsedBytes != null && g.MemoryBytes > 0 ? g.MemoryUsedBytes / g.MemoryBytes * 100 : undefined} detail={g.MemoryUsedBytes != null ? `${capacityBytes(g.MemoryUsedBytes, locale)} / ${capacityBytes(g.MemoryBytes, locale)}` : undefined} /></div></div>)}</div>] as [string, ReactNode]] : []),
   ];
-  if (!ready) return <div className="sandbox-compute-summary">
-    <h3>{copy.computeStates[state]}</h3>
-    <p className="muted">{state === 'disabled' ? copy.computeDisabledHelp : state === 'offline' ? copy.offlineHelp : copy.computeUnavailableHelp}</p>
-    {state === 'unavailable' && <><p className="sandbox-isolation"><ShieldCheck size={16} /><span>{caps.Reason === 'available' ? copy.computeStates.unavailable : sandboxReason(t, caps.Reason)}</span></p>{caps.FullAccess && <p className="muted">{copy.computeFullAccessHelp}</p>}</>}
+  return <div className="sandbox-compute-summary">
+    <div className="sandbox-section-heading"><h3>{locale === 'zh' ? '可申请的计算能力上限' : 'Requestable compute capacity'}</h3><span className="muted">{locale === 'zh' ? '由沙盒限制或机器容量决定' : 'Bounded by sandbox limits or machine capacity'}</span></div>
+    <dl className="sandbox-limits">{rows.map(([label, value]) =>
+      <div key={label} className={ready && (label === 'GPU' || label === copy.timeout) ? 'sandbox-limit-description' : undefined}>
+        <dt>{label}</dt><dd>{ready ? value : unknown}</dd>
+        {ready && label === copy.cpu && <UsageSnapshot label={locale === 'zh' ? '机器占用' : 'Machine usage'} value={host?.CPUUsagePercent} />}
+        {ready && label === copy.memory && <UsageSnapshot label={locale === 'zh' ? '机器占用' : 'Machine usage'} value={host?.MemoryUsedBytes != null && host.MemoryBytes > 0 ? host.MemoryUsedBytes / host.MemoryBytes * 100 : undefined} detail={host?.MemoryUsedBytes != null ? `${capacityBytes(host.MemoryUsedBytes, locale)} / ${capacityBytes(host.MemoryBytes, locale)}` : undefined} />}
+      </div>
+    )}</dl>
+    {ready && <div className="sandbox-isolation"><ShieldCheck size={16} /><span>{usesNetworkToggle(caps.NetworkBackend) ? (caps.NetworkBackend === 'appcontainer-toggle' ? copy.windowsIsolationReady : copy.nativeIsolationReady) : copy.isolationReady}</span><SettingsHelp label={copy.isolation} content={usesNetworkToggle(caps.NetworkBackend) ? (caps.NetworkBackend === 'appcontainer-toggle' ? copy.windowsIsolationHelp : copy.nativeIsolationHelp) : copy.isolationHelp} /></div>}
+    {(state === 'disabled' || state === 'unavailable') && <>
+      <h3>{copy.computeStates[state]}</h3>
+      <p className="muted">{state === 'disabled' ? copy.computeDisabledHelp : copy.computeUnavailableHelp}</p>
+      {state === 'unavailable' && <><p className="sandbox-isolation"><ShieldCheck size={16} /><span>{caps.Reason === 'available' ? copy.computeStates.unavailable : sandboxReason(t, caps.Reason)}</span></p>{caps.FullAccess && <p className="muted">{copy.computeFullAccessHelp}</p>}</>}
+    </>}
   </div>;
-  return <div className="sandbox-compute-summary"><div className="sandbox-section-heading"><h3>{locale === 'zh' ? '可申请的计算能力上限' : 'Requestable compute capacity'}</h3><span className="muted">{locale === 'zh' ? '由沙盒限制或机器容量决定' : 'Bounded by sandbox limits or machine capacity'}</span></div><dl className="sandbox-limits">{rows.map(([label, value]) => <div key={label} className={label === 'GPU' || label === copy.timeout ? 'sandbox-limit-description' : undefined}><dt>{label}</dt><dd>{value}</dd>{label === copy.cpu && <UsageSnapshot label={locale === 'zh' ? '机器占用' : 'Machine usage'} value={host?.CPUUsagePercent} />}{label === copy.memory && <UsageSnapshot label={locale === 'zh' ? '机器占用' : 'Machine usage'} value={host?.MemoryUsedBytes != null && host.MemoryBytes > 0 ? host.MemoryUsedBytes / host.MemoryBytes * 100 : undefined} detail={host?.MemoryUsedBytes != null ? `${capacityBytes(host.MemoryUsedBytes, locale)} / ${capacityBytes(host.MemoryBytes, locale)}` : undefined} />}</div>)}</dl><div className="sandbox-isolation"><ShieldCheck size={16} /><span>{ready ? usesNetworkToggle(caps.NetworkBackend) ? (caps.NetworkBackend === 'appcontainer-toggle' ? copy.windowsIsolationReady : copy.nativeIsolationReady) : copy.isolationReady : sandboxReason(t, caps.Reason)}</span><SettingsHelp label={copy.isolation} content={usesNetworkToggle(caps.NetworkBackend) ? (caps.NetworkBackend === 'appcontainer-toggle' ? copy.windowsIsolationHelp : copy.nativeIsolationHelp) : copy.isolationHelp} /></div></div>;
 }
 function ResourceDetails({ sandbox, resource, detail, loading }: { sandbox: SandboxView; resource: Resource; detail?: SandboxResourceDetail; loading: boolean }) {
   const { t, locale } = useCopy(), copy = useSandboxCopy();

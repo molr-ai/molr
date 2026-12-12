@@ -715,4 +715,6 @@ API 合同测试使用真实 HTTP server、Auth、CSRF、持久限流、Realtime
 
 管理员浏览器会话调用 `POST /api/sandboxes/management`。`Action=options` 查询 Runtime 主机、平台和已保存的 SSH 主机配置，`targets` 列举运行账号的本机 Docker 或 WSL 目标。`ssh-preview` 只返回本机导入候选的元数据。`ssh-probe` 在提交登录凭证前读取主机指纹，`ssh-save`、`ssh-bind`、`ssh-unbind`、`ssh-unlock`、`ssh-rename`、`ssh-forget` 负责管理员选定的凭证和引用，采用现有敏感操作验证配置。
 
+`options` 的 `ManualInstallOnly` 为真时仅支持接入已部署的沙盒。自动安装、重装和更新按当前 Runtime 正式版本号读取 `versions/<version>.json`，校验协议和目标平台。专用 Docker 容器使用同版本标签并校验提交。没有匹配版本时，同步请求返回原因码 `sandbox_manual_install`，后台操作通过 `ErrorReason` 返回该原因码。
+
 `install`、`update`、`reinstall`、`uninstall` 和 `resume` 返回持久化维护操作。更新必须提交 `check` 返回的目标版本和摘要。清除数据需同时提供 `Purge` 和匹配节点名称的 `Confirm`。修改使用 `Mutation.IdempotencyKey`，已有节点操作携带预期版本。`inspect` 查询连接和当前维护记录。`POST /api/sandboxes/maintenance/wait` 接收操作 `ID` 和上次 `Sequence`，在提交后通知、鉴权变化或请求取消时唤醒。

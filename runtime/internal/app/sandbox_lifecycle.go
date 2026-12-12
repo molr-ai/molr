@@ -34,6 +34,7 @@ type nodeOperation struct {
 	BackupReady                              bool
 	ID, NodeID                               core.ID
 	Action, State, Stage, Error, RequestHash string
+	ErrorReason                              core.Reason `json:",omitempty"`
 	Release                                  nodeRelease
 	Purge, Force, InstallDependencies        bool
 	Active                                   int
@@ -60,6 +61,9 @@ func (s *sandboxRouter) nodeStatus(ctx context.Context, p core.Principal, q node
 			}
 		}
 		return map[string]any{"Target": c.Management, "Operation": op, "Node": c.View}, nil
+	}
+	if !nodeVersion.MatchString(s.managed.version) {
+		return nil, manualInstallRequired()
 	}
 	if c.Management == nil {
 		return s.managed.releaseFor(ctx, c.View.Info.Build.OS, c.View.Info.Build.Arch)
@@ -209,6 +213,9 @@ func (s *sandboxRouter) changeNode(ctx context.Context, p core.Principal, q node
 	if !persistence.Missing(err) {
 		return nil, err
 	}
+	if (q.Action == "install" || q.Action == "reinstall" || q.Action == "update") && !nodeVersion.MatchString(m.version) {
+		return nil, manualInstallRequired()
+	}
 	reused := false
 	var n nodeTarget
 	if q.Action == "install" {
@@ -329,6 +336,7 @@ func (s *sandboxRouter) changeNode(ctx context.Context, p core.Principal, q node
 				operation.InstallDependencies = prior.InstallDependencies || q.InstallDependencies
 				operation.State = "running"
 				operation.Error = ""
+				operation.ErrorReason = ""
 				operation.Sequence++
 			}
 		}
@@ -484,6 +492,7 @@ func (s *sandboxRouter) runNodeJob(ctx context.Context, op nodeOperation) {
 		var detail *core.Error
 		if errors.As(err, &detail) {
 			op.Error = detail.Message
+			op.ErrorReason = detail.Reason
 		} else if errors.Is(err, context.Canceled) {
 			op.Error = "Maintenance interrupted"
 		}
@@ -659,7 +668,11 @@ func (s *sandboxRouter) executeNodeJob(ctx context.Context, c *sandboxConnection
 		}
 	}
 	if op.Action == "uninstall" && op.Purge && c.View.State == "uninstalled" && original.Method != "docker" {
-		rel, e := s.planRelease(ctx, r)
+		osName, arch, e := targetPlatform(ctx, r)
+		if e != nil {
+			return e
+		}
+		rel, e := s.managed.versionRelease(ctx, prev.Version, osName, arch)
 		if e != nil {
 			return e
 		}

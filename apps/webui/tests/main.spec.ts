@@ -1149,8 +1149,11 @@ test('resource tabs expose tools and sandbox-scoped resources', async ({ page })
   await openSandboxList(page);
   await openSandboxConnection(page);
   const dialog = page.getByRole('dialog', { name: 'Connect sandbox', exact: true });
-  await dialog.getByRole('button',{name:/Remote server/}).click();
-  for (const label of ['Host', 'Login user']) await expect(page.getByRole('dialog',{name:'Remote server'}).getByLabel(label, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Automatic installation is not supported/)).toBeVisible();
+  await expect(dialog.getByRole('button',{name:/Remote server/})).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:/Docker container/})).toBeDisabled();
+  await dialog.getByRole('button',{name:/Existing sandbox/}).click();
+  await expect(page.getByLabel('Service URL', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

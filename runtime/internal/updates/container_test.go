@@ -183,3 +183,43 @@ func TestContainerRejectsInvalidOrUnavailableImagesAndRetainsLastSuccess(t *test
 		t.Fatal("local Docker build inherited native update source")
 	}
 }
+
+func TestContainerVersionUsesOnlyExactTag(t *testing.T) {
+	version := "1.2.3"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/token":
+			fmt.Fprint(w, `{"token":"fixture"}`)
+		case r.URL.Path == "/v2/example/molr/manifests/1.2.3":
+			if version == "" {
+				http.NotFound(w, r)
+				return
+			}
+			json.NewEncoder(w).Encode(containerFixture(version))
+		case strings.Contains(r.URL.Path, "/manifests/sha256:"):
+			fmt.Fprint(w, `{"schemaVersion":2,"fixture":"platform"}`)
+		default:
+			t.Errorf("unexpected lookup: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	current := identity()
+	current.Distribution = "container"
+	current.ContainerImage = "ghcr.io/example/molr"
+	s := New("", false, current, server.Client())
+	s.source = server.URL
+	r, code := s.ContainerVersion(t.Context(), "1.2.3")
+	if code != "" || r == nil || r.Image != "ghcr.io/example/molr:1.2.3" || !strings.HasPrefix(r.Digest, "sha256:") {
+		t.Fatal(r, code)
+	}
+	for _, v := range []string{"1.2.4", ""} {
+		version = v
+		if r, code = s.ContainerVersion(t.Context(), "1.2.3"); r != nil || code == "" {
+			t.Fatal(r, code)
+		}
+	}
+	if r, code = s.ContainerVersion(t.Context(), "latest"); r != nil || code != "invalid_version" {
+		t.Fatal(r, code)
+	}
+}

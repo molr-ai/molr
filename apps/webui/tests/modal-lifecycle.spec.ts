@@ -58,9 +58,9 @@ test('business dialogs retain content across settings, resources, plans, memory 
  await page.goto('/#/resources');
  await page.getByRole('tab', { name: 'Sandboxes', exact: true }).click();
  await openSandboxConnection(page);
- await dialog('Connect sandbox').getByRole('button',{name:/Remote server/}).click();
- await dialog('Remote server').getByLabel('Host', { exact: true }).fill('sandbox.example.test');
- await closeAndCheck(dialog('Remote server'));
+ await dialog('Connect sandbox').getByRole('button',{name:/Existing sandbox/}).click();
+ await dialog('Existing sandbox').getByLabel('Service URL', { exact: true }).fill('https://sandbox.example.test');
+ await closeAndCheck(dialog('Existing sandbox'));
  await page.getByRole('tab', { name: 'Tools', exact: true }).click();
  await page.locator('.tools-catalog-row').first().click();
  const tool = page.locator('.tool-catalog-detail');

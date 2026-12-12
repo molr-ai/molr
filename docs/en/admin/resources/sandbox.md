@@ -12,7 +12,9 @@ Assign sandboxes and tools via [User Groups](../administration/users-and-groups.
 
 For deployment dependencies, GPU, and network candidate scopes, see [Linux Sandbox Deployment](../sandbox/linux.md). For user authorization and usage, see [Permissions and Budgets](../../user/guides/permissions-and-budget.md).
 
-The Compute section describes controlled command execution. It distinguishes disabled execution, unavailable controlled compute, offline nodes and disconnected nodes, showing capacity only when available. Failures show their cause and recovery steps, without asking users to expose directories or networks. Compute cards and new grants follow current controlled execution capability; existing grants remain viewable and revocable. Full Access has its own section and covers storage, compute and networks accessible to the service account. It may remain available when controlled compute is unavailable, requires its own grant and explicit invocation, and never becomes an automatic fallback for ordinary calls.
+When a sandbox is offline, disconnected, disabled or under maintenance, Storage, Compute, Network and Full Access show the current state and temporarily hide grants and grant actions. This does not revoke grants. Once the sandbox and the relevant capability are available, you can view and manage grants again. Compute keeps its capacity section visible and marks values as “Unknown” while controlled execution is unavailable.
+
+Full Access has its own section and covers storage, compute and networks accessible to the service account. It may remain available when controlled compute is unavailable, requires its own grant and explicit invocation, and never becomes an automatic fallback for ordinary calls.
 
 ## Disconnect, reconnect and delete
 
@@ -42,6 +44,8 @@ Sandbox status, capabilities, and resource details are cached for five minutes b
 Administrator-configured remote Sandbox services allow private and loopback IPs without setting `network.allowed_private_ips` or restarting Runtime. Connections still verify the TLS public-key fingerprint and connection credential and stay bound to the configured scheme, host, and port. Automatic redirects are disabled, every DNS answer is checked at dial time, and cloud metadata, link-local, and other prohibited destinations remain blocked. The network resources of the Sandbox describe the network where the execution machine resides, where loopback addresses refer to that execution machine.
 
 ## Install and maintain a sandbox server
+
+Automatic installation, reinstallation and update checks require a stable sandbox release matching the exact Runtime version. Development, prerelease and nightly builds do not support automatic installation. If no package or image matches the version, platform and protocol, [install the sandbox manually](../sandbox/remote.md), then select **Existing sandbox** and enter its HTTPS address and connection code.
 
 Choose **Remote server**, **Docker container**, or **WSL** in **Connect sandbox**. The dialog identifies the Runtime host. A Windows Runtime lists WSL 2 distributions visible to its service account. Docker can create a dedicated Linux container or use a running container with a writable persistent mount at `/data`. An existing service can also be added with its HTTPS address and connection code.
 
