@@ -8,6 +8,9 @@ type Source = { toast: ReturnType<typeof useToast>['toast']; boundary: HTMLEleme
 type Group = { sources: Map<string, Source>; toastID?: number; boundary?: HTMLElement | null; dismissed: boolean; timer?: ReturnType<typeof setTimeout> };
 const shared = (key: string) => key === 'unavailable' || key === 'rate_limited';
 
+// Keep generic HTTP status text localized when the API has no further detail.
+const genericMessages = new Set(['Internal server error', 'Invalid request', 'Authentication required', 'Access denied', 'Not found', 'Conflict', 'Precondition failed', 'Too many requests', 'Budget exceeded', 'Service unavailable', 'Operation canceled', 'Request timed out']);
+
 // Keep request lifecycle and deduplication here; the shared Toast owns all UI.
 class ErrorToasts {
  private groups = new Map<string, Group>();
@@ -74,7 +77,8 @@ export function useErrorToast(error: unknown, retry?: () => void) {
  useLayoutEffect(() => { retryRef.current = retry; });
  const code = error instanceof APIError ? error.code : 'unavailable';
  const reason = error instanceof APIError ? error.reason : '';
- const detail = Object.hasOwn(t.errorReasons, reason) ? t.errorReasons[reason as keyof typeof t.errorReasons] : undefined;
+ const message = error instanceof APIError && error.message !== code && !genericMessages.has(error.message) ? error.message : undefined;
+ const detail = Object.hasOwn(t.errorReasons, reason) ? t.errorReasons[reason as keyof typeof t.errorReasons] : message;
  const suppressed = !detail && hasConnectionNotice && code === 'unavailable';
  const key = error && !suppressed ? detail ? `${id}:${code}:${reason}` : shared(code) ? code : `${id}:${code}` : '';
  const title = detail ?? t.errors[code as keyof typeof t.errors] ?? t.serverUnavailable;

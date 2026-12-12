@@ -1,7 +1,9 @@
 package app
 
 import (
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"net"
 	"os"
@@ -12,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+	"molr.ai/runtime/internal/core"
 )
 
 func TestNodeSSHRequiresPinnedHostBeforeLogin(t *testing.T) {
@@ -22,6 +25,11 @@ func TestNodeSSHRequiresPinnedHostBeforeLogin(t *testing.T) {
 	var logins atomic.Int32
 	conf := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, _ []byte) (*ssh.Permissions, error) { logins.Add(1); return nil, nil }}
 	conf.AddHostKey(host)
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	need(t, err)
+	other, err := ssh.NewSignerFromKey(ec)
+	need(t, err)
+	conf.AddHostKey(other)
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	need(t, err)
 	defer l.Close()
@@ -48,17 +56,17 @@ func TestNodeSSHRequiresPinnedHostBeforeLogin(t *testing.T) {
 	n := nodeTarget{Method: "ssh", Host: ip, Port: port, User: "fixture"}
 	probe, err := s.probeSSH(t.Context(), n)
 	need(t, err)
-	if probe.Known || probe.Fingerprint != ssh.FingerprintSHA256(host.PublicKey()) || logins.Load() != 0 {
+	if probe.Known || probe.Fingerprint != ssh.FingerprintSHA256(other.PublicKey()) || logins.Load() != 0 {
 		t.Fatal("probe submitted credentials or trusted an unknown host")
 	}
-	need(t, os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(knownhosts.Line([]string{l.Addr().String()}, host.PublicKey())+"\n"), 0600))
+	need(t, os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(knownhosts.HashHostname(knownhosts.Normalize(l.Addr().String()))+" "+string(ssh.MarshalAuthorizedKey(host.PublicKey()))+"\n"), 0600))
 	probe, err = s.probeSSH(t.Context(), n)
 	need(t, err)
-	if !probe.Known {
+	if !probe.Known || probe.Fingerprint != ssh.FingerprintSHA256(host.PublicKey()) {
 		t.Fatal("known host not matched")
 	}
 	n.HostKey = "different"
-	if _, err = s.sshDial(t.Context(), n, []ssh.AuthMethod{ssh.Password("fixture")}, nil); err == nil || logins.Load() != 0 {
+	if _, err = s.sshDial(t.Context(), n, []ssh.AuthMethod{ssh.Password("fixture")}, nil); core.ReasonOf(err) != "sandbox_ssh_host_changed" || logins.Load() != 0 {
 		t.Fatal("incorrect pin sent password")
 	}
 	n.HostKey = probe.Fingerprint
@@ -67,6 +75,14 @@ func TestNodeSSHRequiresPinnedHostBeforeLogin(t *testing.T) {
 	c.Close()
 	if logins.Load() != 1 {
 		t.Fatal("login missing")
+	}
+	_, changed, err := ed25519.GenerateKey(rand.Reader)
+	need(t, err)
+	stale, err := ssh.NewSignerFromKey(changed)
+	need(t, err)
+	need(t, os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(knownhosts.Line([]string{l.Addr().String()}, stale.PublicKey())+"\n"), 0600))
+	if _, err = s.probeSSH(t.Context(), n); core.ReasonOf(err) != "sandbox_ssh_host_changed" || logins.Load() != 1 {
+		t.Fatalf("key change: %v", err)
 	}
 }
 func TestDistributionPackageOrigins(t *testing.T) {

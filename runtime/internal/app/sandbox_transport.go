@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -204,22 +205,60 @@ type hostProbe struct {
 	Known       bool
 }
 
-func (s *sandboxRouter) sshHostCallback(n nodeTarget, report *hostProbe) (ssh.HostKeyCallback, error) {
+// Ask knownhosts to match the address (including hashes, patterns and ports)
+// without parsing the file a second time. Only the real callback grants trust.
+func preferredHostKeys(known ssh.HostKeyCallback, addr, pin string) []string {
+	probe, _ := ssh.NewPublicKey(make(ed25519.PublicKey, ed25519.PublicKeySize))
+	var mismatch *knownhosts.KeyError
+	if !errors.As(known(addr, &net.TCPAddr{}, probe), &mismatch) || len(mismatch.Want) == 0 {
+		return nil
+	}
+	preferred := map[string]bool{}
+	for _, entry := range mismatch.Want {
+		if pin != "" && ssh.FingerprintSHA256(entry.Key) != pin {
+			continue
+		}
+		switch kind := entry.Key.Type(); kind {
+		case ssh.KeyAlgoRSA:
+			preferred[ssh.KeyAlgoRSASHA256], preferred[ssh.KeyAlgoRSASHA512] = true, true
+		default:
+			preferred[kind] = true
+		}
+	}
+	if len(preferred) == 0 {
+		return nil
+	}
+	algorithms := ssh.SupportedAlgorithms().HostKeys
+	slices.SortStableFunc(algorithms, func(a, b string) int {
+		if preferred[a] == preferred[b] {
+			return 0
+		}
+		if preferred[a] {
+			return -1
+		}
+		return 1
+	})
+	return algorithms
+}
+
+func (s *sandboxRouter) sshConfig(n nodeTarget, report *hostProbe, address string) (*ssh.ClientConfig, error) {
+	config := &ssh.ClientConfig{User: n.User}
 	var known ssh.HostKeyCallback
 	file := filepath.Join(s.managed.sshDir, "known_hosts")
 	if info, err := os.Lstat(file); err == nil {
 		if !info.Mode().IsRegular() || info.Size() > 8<<20 {
-			return nil, nodeProblem("invalid known_hosts file")
+			return nil, core.WithReason(nodeProblem("invalid known_hosts file"), "sandbox_ssh_directory")
 		}
 		k, err := knownhosts.New(file)
 		if err != nil {
-			return nil, nodeProblem("invalid known_hosts file")
+			return nil, core.WithReason(nodeProblem("invalid known_hosts file"), "sandbox_ssh_directory")
 		}
 		known = k
+		config.HostKeyAlgorithms = preferredHostKeys(k, address, n.HostKey)
 	} else if !os.IsNotExist(err) {
-		return nil, nodeProblem("cannot read known_hosts")
+		return nil, core.WithReason(nodeProblem("cannot read known_hosts"), "sandbox_ssh_directory")
 	}
-	return func(h string, addr net.Addr, key ssh.PublicKey) error {
+	config.HostKeyCallback = func(h string, addr net.Addr, key ssh.PublicKey) error {
 		fp := ssh.FingerprintSHA256(key)
 		matched := false
 		if known != nil {
@@ -239,10 +278,11 @@ func (s *sandboxRouter) sshHostCallback(n nodeTarget, report *hostProbe) (ssh.Ho
 			return errProbeFinished
 		}
 		if n.HostKey == "" || n.HostKey != fp {
-			return nodeProblem("SSH host key changed")
+			return core.WithReason(nodeProblem("SSH host key changed"), "sandbox_ssh_host_changed")
 		}
 		return nil
-	}, nil
+	}
+	return config, nil
 }
 
 var errProbeFinished = errors.New("SSH host identity received")
@@ -252,10 +292,11 @@ func (s *sandboxRouter) sshDial(ctx context.Context, n nodeTarget, auth []ssh.Au
 		return nil, err
 	}
 	addr := net.JoinHostPort(n.Host, strconv.Itoa(n.Port))
-	cb, err := s.sshHostCallback(n, report)
+	config, err := s.sshConfig(n, report, addr)
 	if err != nil {
 		return nil, err
 	}
+	config.Auth = auth
 	tr := platform.ServiceHTTPClient("https://" + addr).Transport.(*http.Transport)
 	raw, err := tr.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -264,7 +305,7 @@ func (s *sandboxRouter) sshDial(ctx context.Context, n nodeTarget, auth []ssh.Au
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
 	defer stop()
 	raw.SetDeadline(time.Now().Add(15 * time.Second))
-	conn, ch, req, err := ssh.NewClientConn(raw, addr, &ssh.ClientConfig{User: n.User, HostKeyCallback: cb, Auth: auth})
+	conn, ch, req, err := ssh.NewClientConn(raw, addr, config)
 	if err != nil {
 		raw.Close()
 		return nil, err

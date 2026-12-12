@@ -142,7 +142,7 @@ func (s *sandboxRouter) validateTarget(ctx context.Context, n nodeTarget) (nodeT
 			return n, err
 		}
 		if probe.Fingerprint != n.HostKey {
-			return n, nodeProblem("SSH host key changed")
+			return n, core.WithReason(nodeProblem("SSH host key changed"), "sandbox_ssh_host_changed")
 		}
 		n = nodeTarget{Method: "ssh", Host: n.Host, Port: n.Port, User: n.User, HostKey: probe.Fingerprint, CredentialID: n.CredentialID}
 	case "docker", "wsl":
@@ -258,7 +258,7 @@ func (s *sandboxRouter) changeNode(ctx context.Context, p core.Principal, q node
 						continue
 					}
 					if n.Method == "ssh" && n.HostKey != other.HostKey {
-						return nodeProblem("SSH host identity differs from the saved node")
+						return core.WithReason(nodeProblem("SSH host identity differs from the saved node"), "sandbox_ssh_host_changed")
 					}
 					previous, e := persistence.Load[nodeOperation](ctx, s.adapters.store, nodeJobs, string(row.View.OperationID))
 					if e != nil {

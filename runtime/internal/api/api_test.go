@@ -86,3 +86,12 @@ func TestResourceDeletionErrorsExplainRequiredAction(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHErrorDetailsArePublicWithoutDiagnostics(t *testing.T) {
+	for _, reason := range []core.Reason{"sandbox_ssh_directory", "sandbox_ssh_passphrase", "sandbox_ssh_key_invalid", "sandbox_ssh_host_changed", "sandbox_ssh_unreachable"} {
+		status, response := PublicError(core.WithReason(core.NewError(core.FailedPrecondition, "secret"), reason), "request")
+		if status != http.StatusConflict || response.Reason != reason || response.Message == "" || response.Message == "Precondition failed" || strings.Contains(response.Message, "secret") {
+			t.Fatal(response)
+		}
+	}
+}
