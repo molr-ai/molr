@@ -35,7 +35,7 @@ jobs:
           node-version: '22.21.0'
           cache: npm
       - run: npm ci
-      - run: node node_modules/electron/install.js
+      - uses: ./.github/actions/install-electron
       - uses: actions/download-artifact@v8
         with:
           name: release-application-assets
