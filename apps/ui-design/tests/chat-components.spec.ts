@@ -73,7 +73,7 @@ test('conversation supports stopping and following up; cards and information sta
   const stoppedText = await log.locator('.ui-chat-message--assistant').last().textContent();
   await input.fill('Make it vegetarian');
   await input.press('Enter');
-  await expect(log.locator('.ui-chat-message--assistant').last()).toContainText('without calling a live model', { timeout: 10_000 });
+  await expect(log.locator('.ui-chat-message--assistant').last()).toContainText('without calling a live model', { timeout: info.timeout / 3 });
   await expect(preview.getByRole('button', { name: 'Pause current execution' })).toHaveCount(0);
   expect(await log.locator('.ui-chat-message--assistant').nth(1).textContent()).toBe(stoppedText);
   const bubbles = example(page, 'Message bubbles');

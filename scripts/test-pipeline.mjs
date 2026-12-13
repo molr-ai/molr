@@ -121,14 +121,35 @@ test('installer acceptance rejects wrong identities, paths and altered final byt
   manifest.artifacts[0].file = file; save(); writeFileSync(join(root, file), 'corrupt');
   assert.throws(() => validatePackageManifest(root, expected));
 });
+test('Electron installation stops on success and propagates the last failure', () => {
+  const action = yaml.load(readFileSync(new URL('../.github/actions/install-electron/action.yml', import.meta.url), 'utf8'));
+  const script = action.runs.steps[0].run;
+  for (const [successAt, attempts, status] of [[1, 1, 0], [2, 2, 0], [3, 3, 0], [4, 3, 42]]) {
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `
+      count=0
+      node() {
+        echo "$1"
+        count=$((count + 1))
+        [ "$count" -ge ${successAt} ] || return 42
+      }
+      sleep() { :; }
+      ${script}
+    `], { encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, status, result.stderr);
+    assert.equal(result.stdout.split('\n').filter(line => line === 'node_modules/electron/install.js').length, attempts);
+  }
+});
+
 test('CI retains complete release coverage and only complete validation produces release evidence', t => {
   const read = name => yaml.load(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
   const ci = read('ci'), native = read('native-build'), release = read('release-build'), desktop = read('release-desktop');
   assert(ci.on.pull_request !== undefined); assert(ci.on.workflow_dispatch !== undefined);
   assert.equal(ci.on.pull_request?.paths, undefined);
   assert.deepEqual(ci.jobs.browser.strategy.matrix.project, ['desktop', 'mobile']);
-  for (const wf of [native, desktop]) {
-    assert.equal(wf.jobs[wf === native ? 'native' : 'desktop'].strategy.matrix, '${{ fromJSON(inputs.matrix) }}');
+  for (const job of [native.jobs.native, desktop.jobs.desktop]) {
+    assert(job.steps.some(step => step.uses === './.github/actions/install-electron'));
+    assert.equal(job.strategy.matrix, '${{ fromJSON(inputs.matrix) }}');
     assert.deepEqual(nativeBuildMatrix().include.map(p => `${p.os}-${p.arch}`).sort(),
       [...platforms.map(p => p.id), 'win32-amd64'].sort());
   }

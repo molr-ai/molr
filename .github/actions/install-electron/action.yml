@@ -1,0 +1,15 @@
+name: Install Electron
+description: Retry transient Electron download failures using the pinned installer and its checksum verification.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        for delay in 5 15; do
+          if node node_modules/electron/install.js; then
+            exit 0
+          fi
+          echo "::warning::Electron installation failed, retrying in ${delay}s"
+          sleep "$delay"
+        done
+        node node_modules/electron/install.js

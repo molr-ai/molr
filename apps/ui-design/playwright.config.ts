@@ -2,13 +2,15 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = process.env.MOLR_TEST_PORT ?? process.env.MOLR_UI_DESIGN_TEST_PORT ?? '5188';
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`;
+// Hosted macOS runners can spend most of the test budget loading Vite modules in parallel.
+const macCI = process.env.CI && process.platform === 'darwin';
 export default defineConfig({
   forbidOnly: !!process.env.CI,
   testDir: './tests',
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 3,
+  workers: macCI ? 1 : process.env.CI ? 2 : 3,
   reporter: 'list',
-  timeout: 30_000,
+  timeout: macCI ? 60_000 : 30_000,
   use: {
     baseURL,
     // Match WebUI and local verification with Chromium's full headless browser.
