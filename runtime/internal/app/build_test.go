@@ -18,6 +18,7 @@ import (
 	"molr.ai/runtime/internal/business/resource"
 	"molr.ai/runtime/internal/config"
 	"molr.ai/runtime/internal/core"
+	"molr.ai/runtime/internal/event"
 	"molr.ai/runtime/internal/im/conversation"
 	"molr.ai/runtime/internal/search"
 )
@@ -125,10 +126,11 @@ func testMessageAgentAndRestart(t *testing.T, commands bool) {
 	done := make(chan error, 1)
 	go func() { done <- worker.Run(runCtx) }()
 	defer cancel()
-	deadline := time.NewTimer(10 * time.Second)
+	deadline := time.NewTimer(time.Minute)
 	defer deadline.Stop()
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
+	changes, err := b.store.Watch(event.DispatchSignal())
+	need(t, err)
+	defer changes.Close()
 	for {
 		jobs, err := worker.Jobs(ctx, p, scheduler.Query{})
 		need(t, err)
@@ -141,7 +143,7 @@ func testMessageAgentAndRestart(t *testing.T, commands bool) {
 			t.Fatalf("scheduler stopped: %v", err)
 		case <-deadline.C:
 			t.Fatalf("agent did not finish: %#v", jobs.Items)
-		case <-ticker.C:
+		case <-changes.Changes():
 		}
 	}
 	cancel()

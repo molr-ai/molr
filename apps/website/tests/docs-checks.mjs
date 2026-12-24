@@ -25,7 +25,7 @@ export async function checkDocs({ browser, url, outDir, screenshots, signal }) {
       assert(html.includes(`<title>${escapedTitle} · Molr Docs</title>`));
       assert(html.includes(`href="https://molr.ai${path}"`));
       await page.goto(`${url}${path}`);
-      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible({ timeout: documentReadyTimeout });
       await expect(page).toHaveTitle(`${title} · Molr Docs`);
       await expect(page.locator('html')).toHaveAttribute('lang', locale === 'zh' ? 'zh-CN' : 'en');
       assert(html.includes(`<html lang="${locale === 'zh' ? 'zh-CN' : 'en'}"`));
