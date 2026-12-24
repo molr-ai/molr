@@ -55,7 +55,14 @@ jobs:
         working-directory: runtime
         env:
           CGO_ENABLED: '0'
-        run: go test -p 4 -parallel 4 ./... && go vet ./...
+        run: |
+          # Intel macOS runners can exceed Go's default per-package deadline in internal/app.
+          if [[ "$RUNNER_OS" == "macOS" && "$RUNNER_ARCH" == "X64" ]]; then
+            go test -p 2 -parallel 4 -timeout 30m ./...
+          else
+            go test -p 4 -parallel 4 ./...
+          fi
+          go vet ./...
       - if: inputs.validate && runner.os == 'Windows'
         name: Native Windows backend
         shell: pwsh
